@@ -1,0 +1,247 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isAdminEmail() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'zbcd1053@gmail.com' ||
+        request.auth.token.email == 'zeetosit@gmail.com'
+      );
+    }
+
+    function isAdmin() {
+      return isAdminEmail();
+    }
+
+    function signupsAllowed() {
+      return !exists(/databases/$(database)/documents/system/config) ||
+        get(/databases/$(database)/documents/system/config).data.allowSignups == true;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'tokenBalance', 'unlimited', 'disabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'tokenBalance', 'unlimited', 'disabled', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && (data.role == 'admin' || data.role == 'user')
+        && (data.tokenBalance is int || data.tokenBalance is float) && data.tokenBalance >= 0
+        && data.unlimited is bool
+        && data.disabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTTSModel(data) {
+      return data.keys().hasAll(['id', 'displayName', 'openrouterModelId', 'enabled', 'isDefault', 'supportsCloning', 'voices', 'maxChars', 'costPerChar', 'order', 'note', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'displayName', 'openrouterModelId', 'enabled', 'isDefault', 'supportsCloning', 'voices', 'maxChars', 'costPerChar', 'order', 'note', 'updatedAt'])
+        && isValidId(data.id)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.openrouterModelId is string && data.openrouterModelId.size() >= 1 && data.openrouterModelId.size() <= 200
+        && data.enabled is bool
+        && data.isDefault is bool
+        && data.supportsCloning is bool
+        && data.voices is list && data.voices.size() <= 100
+        && (data.voices.size() == 0 || (data.voices[0] is map && data.voices[0].voiceId is string && data.voices[0].label is string))
+        && (data.maxChars is int || data.maxChars is float) && data.maxChars >= 10 && data.maxChars <= 20000
+        && (data.costPerChar is int || data.costPerChar is float) && data.costPerChar >= 0
+        && (data.order is int || data.order is float)
+        && data.note is string && data.note.size() <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGeneration(data) {
+      return data.keys().hasAll(['id', 'uid', 'modelId', 'modelName', 'text', 'voice', 'isCloned', 'chars', 'cost', 'status', 'durationMs', 'storagePath', 'createdAt'])
+        && data.keys().hasOnly(['id', 'uid', 'userEmail', 'modelId', 'modelName', 'text', 'voice', 'isCloned', 'chars', 'cost', 'status', 'durationMs', 'storagePath', 'audioUrl', 'error', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 254))
+        && data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 128
+        && data.modelName is string && data.modelName.size() >= 1 && data.modelName.size() <= 120
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 10000
+        && data.voice is string && data.voice.size() <= 120
+        && data.isCloned is bool
+        && (data.chars is int || data.chars is float) && data.chars >= 0
+        && (data.cost is int || data.cost is float) && data.cost >= 0
+        && (data.status == 'success' || data.status == 'error')
+        && (data.durationMs is int || data.durationMs is float) && data.durationMs >= 0
+        && data.storagePath is string && data.storagePath.size() <= 400
+        && (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 2000))
+        && (!('error' in data) || (data.error is string && data.error.size() <= 1000))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVoiceProfile(data) {
+      return data.keys().hasAll(['id', 'uid', 'name', 'referenceText', 'storagePath', 'audioUrl', 'durationSec', 'mimeType', 'consentConfirmed', 'createdAt'])
+        && data.keys().hasOnly(['id', 'uid', 'name', 'referenceText', 'storagePath', 'audioUrl', 'durationSec', 'mimeType', 'consentConfirmed', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.referenceText is string && data.referenceText.size() <= 2000
+        && data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 400
+        && data.audioUrl is string && data.audioUrl.size() >= 1 && data.audioUrl.size() <= 2000
+        && (data.durationSec is int || data.durationSec is float) && data.durationSec >= 1 && data.durationSec <= 120
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 64
+        && data.consentConfirmed is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidApiKey(data) {
+      return data.keys().hasAll(['id', 'uid', 'name', 'keyHash', 'keyPrefix', 'revoked', 'createdAt'])
+        && data.keys().hasOnly(['id', 'uid', 'name', 'keyHash', 'keyPrefix', 'revoked', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.keyHash is string && data.keyHash.size() == 64 && data.keyHash.matches('^[a-f0-9]{64}$')
+        && data.keyPrefix is string && data.keyPrefix.size() >= 4 && data.keyPrefix.size() <= 32
+        && data.revoked is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll(['allowSignups', 'announcement', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['allowSignups', 'announcement', 'updatedAt', 'updatedBy'])
+        && data.allowSignups is bool
+        && data.announcement is string && data.announcement.size() <= 1000
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy.size() <= 254;
+    }
+
+    // --- Collection Rules ---
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(uid) && isVerifiedUser() && isValidUserProfile(incoming()) && (
+        isAdmin() || (
+          request.auth.uid == uid
+          && signupsAllowed()
+          && incoming().uid == uid
+          && incoming().email == request.auth.token.email
+          && incoming().role == 'user'
+          && incoming().unlimited == true
+          && incoming().tokenBalance == 10000
+          && incoming().disabled == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+        )
+      );
+
+      allow update: if isValidId(uid) && isVerifiedUser() && isValidUserProfile(incoming()) && (
+        (
+          isAdmin()
+          && incoming().uid == existing().uid
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+        ) || (
+          isOwner(uid)
+          && existing().disabled == false
+          && incoming().uid == existing().uid
+          && incoming().email == existing().email
+          && incoming().role == existing().role
+          && incoming().tokenBalance == existing().tokenBalance
+          && incoming().unlimited == existing().unlimited
+          && incoming().disabled == existing().disabled
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /models/{modelId} {
+      allow get: if isValidId(modelId) && (isAdmin() || (isVerifiedUser() && existing().enabled == true));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.enabled == true);
+      allow create: if isValidId(modelId) && isAdmin() && isValidTTSModel(incoming()) && incoming().id == modelId && incoming().updatedAt == request.time;
+      allow update: if isValidId(modelId) && isAdmin() && isValidTTSModel(incoming()) && incoming().id == existing().id && incoming().updatedAt == request.time;
+      allow delete: if isValidId(modelId) && isAdmin();
+    }
+
+    match /generations/{generationId} {
+      allow get: if isValidId(generationId) && (isAdmin() || isOwner(existing().uid));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(generationId) && isVerifiedUser() && isValidGeneration(incoming()) && incoming().id == generationId && incoming().uid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(generationId) && isAdmin() && isValidGeneration(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(generationId) && (isAdmin() || isOwner(existing().uid));
+    }
+
+    match /voiceProfiles/{profileId} {
+      allow get: if isValidId(profileId) && (isAdmin() || isOwner(existing().uid));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(profileId) && isVerifiedUser() && isValidVoiceProfile(incoming()) && incoming().id == profileId && incoming().uid == request.auth.uid && incoming().consentConfirmed == true && incoming().createdAt == request.time;
+      allow update: if isValidId(profileId) && isVerifiedUser() && isValidVoiceProfile(incoming()) && (
+        isAdmin() || (
+          isOwner(existing().uid)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'referenceText'])
+        )
+      );
+      allow delete: if isValidId(profileId) && (isAdmin() || isOwner(existing().uid));
+    }
+
+    match /apiKeys/{keyId} {
+      allow get: if isValidId(keyId) && (isAdmin() || isOwner(existing().uid));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(keyId) && isVerifiedUser() && isValidApiKey(incoming()) && incoming().id == keyId && incoming().uid == request.auth.uid && incoming().revoked == false && incoming().createdAt == request.time;
+      allow update: if isValidId(keyId) && isVerifiedUser() && isValidApiKey(incoming()) && (
+        isAdmin() || (
+          isOwner(existing().uid)
+          && incoming().uid == existing().uid
+          && incoming().keyHash == existing().keyHash
+          && incoming().keyPrefix == existing().keyPrefix
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'name'])
+        )
+      );
+      allow delete: if isValidId(keyId) && (isAdmin() || isOwner(existing().uid));
+    }
+
+    match /system/{docId} {
+      allow get: if isValidId(docId) && docId == 'config';
+      allow list: if false;
+      allow create: if isValidId(docId) && docId == 'config' && isAdmin() && isValidSystemConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && docId == 'config' && isAdmin() && isValidSystemConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /rateLimits/{uid} {
+      allow read, write: if false;
+    }
+  }
+}

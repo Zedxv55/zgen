@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account profile, role, token balance, and unlimited status",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "role": { "type": "string", "enum": ["admin", "user"] },
+        "tokenBalance": { "type": "number" },
+        "unlimited": { "type": "boolean" },
+        "disabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "tokenBalance", "unlimited", "disabled", "createdAt", "updatedAt"]
+    },
+    "TTSModel": {
+      "title": "TTSModel",
+      "description": "OpenRouter TTS model configuration managed by admins",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "openrouterModelId": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "enabled": { "type": "boolean" },
+        "isDefault": { "type": "boolean" },
+        "supportsCloning": { "type": "boolean" },
+        "voices": { "type": "array", "description": "List of {voiceId, label}" },
+        "maxChars": { "type": "number" },
+        "costPerChar": { "type": "number" },
+        "order": { "type": "number" },
+        "note": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "displayName", "openrouterModelId", "enabled", "isDefault", "supportsCloning", "voices", "maxChars", "costPerChar", "order", "note", "updatedAt"]
+    },
+    "GenerationRecord": {
+      "title": "GenerationRecord",
+      "description": "Record of each text-to-speech generation attempt",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 254 },
+        "modelId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modelName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 10000 },
+        "voice": { "type": "string", "maxLength": 120 },
+        "isCloned": { "type": "boolean" },
+        "chars": { "type": "number" },
+        "cost": { "type": "number" },
+        "status": { "type": "string", "enum": ["success", "error"] },
+        "durationMs": { "type": "number" },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "audioUrl": { "type": "string", "maxLength": 2000 },
+        "error": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "modelId", "modelName", "text", "voice", "isCloned", "chars", "cost", "status", "durationMs", "storagePath", "createdAt"]
+    },
+    "VoiceProfile": {
+      "title": "VoiceProfile",
+      "description": "Saved user reference audio for voice cloning",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "referenceText": { "type": "string", "maxLength": 2000 },
+        "storagePath": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "audioUrl": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "durationSec": { "type": "number" },
+        "mimeType": { "type": "string", "maxLength": 64 },
+        "consentConfirmed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "name", "referenceText", "storagePath", "audioUrl", "durationSec", "mimeType", "consentConfirmed", "createdAt"]
+    },
+    "ApiKeyRecord": {
+      "title": "ApiKeyRecord",
+      "description": "Hashed personal API key for external AI agents and REST API callers",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "keyHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "keyPrefix": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "revoked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "name", "keyHash", "keyPrefix", "revoked", "createdAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Global platform configuration managed by admins",
+      "type": "object",
+      "properties": {
+        "allowSignups": { "type": "boolean" },
+        "announcement": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 254 }
+      },
+      "required": ["allowSignups", "announcement", "updatedAt", "updatedBy"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles containing role, tokenBalance, and unlimited flags"
+    },
+    "/models/{modelId}": {
+      "schema": { "$ref": "#/entities/TTSModel" },
+      "description": "TTS models stored in Firestore and managed by admins"
+    },
+    "/generations/{generationId}": {
+      "schema": { "$ref": "#/entities/GenerationRecord" },
+      "description": "History and audit log of every TTS generation"
+    },
+    "/voiceProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/VoiceProfile" },
+      "description": "Saved user reference audio profiles for voice cloning"
+    },
+    "/apiKeys/{keyId}": {
+      "schema": { "$ref": "#/entities/ApiKeyRecord" },
+      "description": "Hashed personal API keys for REST API access"
+    },
+    "/system/config": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "System-wide configuration (allowSignups, announcement)"
+    }
+  }
+}
