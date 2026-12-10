@@ -107,3 +107,13 @@ npm run build
 ```bash
 firebase deploy --only firestore:rules,firestore:indexes,storage,functions,hosting
 ```
+
+---
+
+## Deploy บน Vercel
+
+- หน้าเว็บ: Vercel build ด้วย `npm run build` แล้วเสิร์ฟ `dist/`
+- API: `api/index.ts` เป็น Serverless Function ที่ใช้แอป Express ชุดเดียวกับ `server.ts` (`server/api.ts`) ทุกคำขอ `/api/*` ถูก rewrite มาที่นี่ (ดู `vercel.json`)
+- ต้องตั้ง Environment Variable `OPENROUTER_API_KEY` ใน Vercel → Project → Settings → Environment Variables แล้ว Redeploy
+- เพิ่มโดเมน `*.vercel.app` ของโปรเจกต์ใน Firebase → Authentication → Authorized domains
+- ข้อจำกัด: ขนาดคำขอสูงสุดประมาณ 4.5MB (ไฟล์โคลนเสียงยาวมากอาจเกิน), Rate limit ในหน่วยความจำนับแยกตามอินสแตนซ์ของ Vercel, แพ็กเกจ Hobby ห้ามใช้เชิงพาณิชย์
