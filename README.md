@@ -117,4 +117,5 @@ firebase deploy --only firestore:rules,firestore:indexes,storage,functions,hosti
 - แก้โค้ดใน `server/*.ts` หรือ `src/utils/studioLogic.ts` แล้ว ต้องรัน `npm run build` และ commit `api/_app.mjs` ด้วย
 - ต้องตั้ง Environment Variable `OPENROUTER_API_KEY` ใน Vercel → Project → Settings → Environment Variables แล้ว Redeploy
 - เพิ่มโดเมน `*.vercel.app` ของโปรเจกต์ใน Firebase → Authentication → Authorized domains
+- ต้องใช้ Node 22 ขึ้นไป (`engines` ใน package.json): firebase-admin ใช้แพ็กเกจ jose ที่เป็น ESM อย่างเดียว ซึ่ง Node 20 โหลดไม่ได้ (error `ERR_REQUIRE_ESM`)
 - ข้อจำกัด: ขนาดคำขอสูงสุดประมาณ 4.5MB (ไฟล์โคลนเสียงยาวมากอาจเกิน), Rate limit ในหน่วยความจำนับแยกตามอินสแตนซ์ของ Vercel, แพ็กเกจ Hobby ห้ามใช้เชิงพาณิชย์
