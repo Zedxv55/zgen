@@ -67,6 +67,23 @@ export interface VoiceProfile {
   createdAt: unknown;
 }
 
+/** เสียงในคลังกลางที่แอดมินเพิ่ม ทุกคนเลือกใช้ได้ แต่แก้ไม่ได้ */
+export interface SharedVoice {
+  id: string;
+  name: string;
+  description: string;
+  referenceText: string;
+  storagePath: string;
+  audioUrl: string;
+  durationSec: number;
+  mimeType: string;
+  enabled: boolean;
+  order: number;
+  createdBy: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
 export interface ApiKeyRecord {
   id: string;
   uid: string;

@@ -30,6 +30,15 @@ service firebase.storage {
       allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin());
     }
 
+    // คลังเสียงกลาง: ผู้ใช้ที่ล็อกอินอ่านได้ (เพื่อใช้เป็นเสียงต้นแบบ) แอดมินเท่านั้นที่เขียน/ลบได้
+    match /sharedVoices/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin()
+        && request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*');
+      allow delete: if isAdmin();
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

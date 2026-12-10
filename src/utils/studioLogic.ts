@@ -6,6 +6,14 @@ export const MIN_AUDIO_BYTES = 5 * 1024; // 5KB threshold for valid MP3
 export const MAX_RETRIES = 4;
 export const RETRY_DELAY_MS = 3000;
 export const RATE_LIMIT_PER_MIN = 10;
+/** ลิมิตรวมทั้งเว็บ (ทุกคน + AI ที่เรียกผ่าน API รวมกัน) ต่อนาที กันโควตาโมเดลฟรีหมด */
+export const GLOBAL_RATE_LIMIT_PER_MIN = 10;
+
+export function rateLimitMessageThai(scope: 'user' | 'global', retryAfterSec: number): string {
+  return scope === 'global'
+    ? `ติดลิมิต: ตอนนี้มีการเจนเสียงพร้อมกันครบ ${GLOBAL_RATE_LIMIT_PER_MIN} ครั้งในนาทีนี้แล้ว กรุณารออีก ${retryAfterSec} วินาที แล้วค่อยเจนต่อ`
+    : `ติดลิมิต: คุณเจนครบ ${RATE_LIMIT_PER_MIN} ครั้งในนาทีนี้แล้ว กรุณารออีก ${retryAfterSec} วินาที แล้วค่อยเจนต่อ`;
+}
 export const CLONE_MIN_SEC = 10;
 export const CLONE_MAX_SEC = 60;
 

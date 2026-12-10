@@ -1,4 +1,4 @@
-# สตูดิโอเจนเสียง AI (AI Voice Studio TH)
+# zgen — สตูดิโอเจนเสียง AI
 
 เว็บแอปสร้างเสียงพูดภาษาไทยและโคลนเสียงด้วย AI พร้อมระบบประวัติ โทเค็น REST API สำหรับ AI Agent และหน้าจัดการผู้ดูแลระบบ
 
@@ -41,7 +41,8 @@
 | `voiceProfiles/{id}` | เสียงต้นแบบที่ผู้ใช้บันทึกเป็น "เสียงของฉัน" | `id`, `uid`, `name`, `referenceText`, `storagePath`, `audioUrl`, `durationSec`, `mimeType`, `consentConfirmed`, `createdAt` |
 | `apiKeys/{id}` | API Key ส่วนตัว (เก็บเฉพาะ SHA-256 hash) | `id`, `uid`, `name`, `keyHash`, `keyPrefix`, `revoked`, `createdAt` |
 | `system/config` | การตั้งค่าระบบและประกาศ | `allowSignups`, `announcement`, `updatedAt`, `updatedBy` |
-| `rateLimits/{uid}` | ตัวนับ Rate limit (เข้าถึงได้เฉพาะ Cloud Functions) | `timestamps[]`, `updatedAt` |
+| `sharedVoices/{id}` | คลังเสียงกลางที่แอดมินเพิ่ม ทุกคนเลือกใช้ได้ (ไฟล์อยู่ใน Storage `sharedVoices/`) | `id`, `name`, `description`, `referenceText`, `storagePath`, `audioUrl`, `durationSec`, `mimeType`, `enabled`, `order`, `createdBy`, `createdAt`, `updatedAt` |
+| `rateLimits/{uid}` | ตัวนับ Rate limit ต่อผู้ใช้ และ `rateLimits/_global` สำหรับลิมิตรวมทั้งเว็บ (เข้าถึงได้เฉพาะ Cloud Functions) | `timestamps[]`, `updatedAt` |
 
 ### โมเดลเริ่มต้น (สร้างอัตโนมัติใน Firestore เมื่อแอดมินเข้าใช้งานครั้งแรก)
 1. `fish-audio/s3-pro:free` — **"Fish Audio S3 Pro (ฟรี)"** (รองรับโคลนเสียง, ค่าเริ่มต้น)
@@ -57,6 +58,8 @@
 
 - **`GET /api/models`**  
   คืนค่ารายการโมเดลที่ `enabled: true` พร้อมรายการ `voices`
+- **`GET /api/voices`**  
+  คืนค่าคลังเสียงกลางที่เปิดใช้ `{ voices: [{ id, name, description, durationSec }] }`
 - **`POST /api/generate`**  
   Body:
   ```json
@@ -64,13 +67,15 @@
     "model": "fish-audio/s3-pro:free",
     "text": "[excited] สวัสดีครับ",
     "voice": "default",
+    "sharedVoiceId": "sv_xxx",
     "voiceProfileId": "vp_xxx",
     "referenceAudioBase64": "data:audio/wav;base64,...",
     "referenceText": "คำถอดเสียงของไฟล์ต้นแบบ"
   }
   ```
   Response: `{ "id": "...", "audioUrl": "...", "chars": 21, "cost": 0 }`  
-  *หมายเหตุ: ระบบจำกัดอัตรา 10 ครั้ง/นาทีต่อผู้ใช้ และถ้าส่ง `referenceAudioBase64` หรือ `voiceProfileId` จะไม่ส่ง `voice` ไปยัง OpenRouter*
+  *ลิมิต: ต่อผู้ใช้ 10 ครั้ง/นาที และรวมทั้งเว็บ 10 ครั้ง/นาที ถ้าติดลิมิตจะได้ HTTP 429 พร้อม `{ error, retryAfterSec }` และ Header `Retry-After` ให้รอแล้วค่อยส่งใหม่*  
+  *หมายเหตุ: ถ้าส่ง `referenceAudioBase64` หรือ `voiceProfileId` จะไม่ส่ง `voice` ไปยัง OpenRouter*
 - **`GET /api/me`**  
   คืนค่าข้อมูลผู้ใช้ `uid`, `email`, `displayName`, `role`, `unlimited`, `tokenBalance`, `disabled`
 - **`GET /api/history`**  

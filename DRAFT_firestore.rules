@@ -118,6 +118,24 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSharedVoice(data) {
+      return data.keys().hasAll(['id', 'name', 'description', 'referenceText', 'storagePath', 'audioUrl', 'durationSec', 'mimeType', 'enabled', 'order', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'description', 'referenceText', 'storagePath', 'audioUrl', 'durationSec', 'mimeType', 'enabled', 'order', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 300
+        && data.referenceText is string && data.referenceText.size() <= 2000
+        && data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 400
+        && data.audioUrl is string && data.audioUrl.size() >= 1 && data.audioUrl.size() <= 2000
+        && (data.durationSec is int || data.durationSec is float) && data.durationSec >= 1 && data.durationSec <= 120
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 64
+        && data.enabled is bool
+        && (data.order is int || data.order is float)
+        && data.createdBy is string && data.createdBy.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidApiKey(data) {
       return data.keys().hasAll(['id', 'uid', 'name', 'keyHash', 'keyPrefix', 'revoked', 'createdAt'])
         && data.keys().hasOnly(['id', 'uid', 'name', 'keyHash', 'keyPrefix', 'revoked', 'createdAt'])
@@ -213,6 +231,15 @@ service cloud.firestore {
         )
       );
       allow delete: if isValidId(profileId) && (isAdmin() || isOwner(existing().uid));
+    }
+
+    // คลังเสียงกลาง: แอดมินเพิ่ม/แก้/ลบ ผู้ใช้ทั่วไปอ่านได้เฉพาะเสียงที่เปิดใช้
+    match /sharedVoices/{voiceId} {
+      allow get: if isValidId(voiceId) && (isAdmin() || (isVerifiedUser() && existing().enabled == true));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.enabled == true);
+      allow create: if isValidId(voiceId) && isAdmin() && isValidSharedVoice(incoming()) && incoming().id == voiceId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(voiceId) && isAdmin() && isValidSharedVoice(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(voiceId) && isAdmin();
     }
 
     match /apiKeys/{keyId} {

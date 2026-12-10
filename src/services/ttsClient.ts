@@ -3,6 +3,16 @@ import { base64ToMp3Blob } from '../utils/audioUtils';
 
 const BASE_URL = (import.meta.env.VITE_FUNCTIONS_BASE_URL as string | undefined)?.replace(/\/$/, '') || '';
 
+/** ติดลิมิตจำนวนคำขอ ให้รอ retryAfterSec วินาทีแล้วค่อยเจนต่อ */
+export class RateLimitError extends Error {
+  retryAfterSec: number;
+  constructor(message: string, retryAfterSec: number) {
+    super(message);
+    this.name = 'RateLimitError';
+    this.retryAfterSec = retryAfterSec;
+  }
+}
+
 export interface GenerateTTSRequest {
   modelId: string;
   openrouterModelId: string;
@@ -50,6 +60,17 @@ export async function requestSpeechGeneration(
   });
 
   const data = await response.json().catch(() => ({}));
+
+  if (response.status === 429) {
+    const retryAfterSec = Math.max(
+      1,
+      Number(data.retryAfterSec) || Number(response.headers.get('Retry-After')) || 60
+    );
+    throw new RateLimitError(
+      data.error || `ติดลิมิตการใช้งาน กรุณารออีก ${retryAfterSec} วินาที แล้วค่อยเจนต่อ`,
+      retryAfterSec
+    );
+  }
 
   if (!response.ok) {
     throw new Error(data.error || `เกิดข้อผิดพลาดในการสร้างเสียง (HTTP ${response.status})`);

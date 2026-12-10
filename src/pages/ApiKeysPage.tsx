@@ -248,9 +248,17 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
             <code className="text-amber-300">Authorization: Bearer &lt;API_KEY&gt;</code>{' '}
             และใช้กติกาโทเค็นเดียวกับหน้าเว็บ สำหรับ <code className="text-zinc-200">POST /api/generate</code>{' '}
             รองรับฟิลด์ <code className="text-zinc-200">model</code>, <code className="text-zinc-200">text</code>,{' '}
-            <code className="text-zinc-200">voice</code>, <code className="text-zinc-200">voiceProfileId</code>,{' '}
+            <code className="text-zinc-200">voice</code>, <code className="text-zinc-200">sharedVoiceId</code>{' '}
+            (เสียงจากคลัง ดูได้ที่ <code className="text-zinc-200">GET /api/voices</code>),{' '}
+            <code className="text-zinc-200">voiceProfileId</code>,{' '}
             <code className="text-zinc-200">referenceAudioBase64</code>, <code className="text-zinc-200">referenceText</code>{' '}
             และตอบกลับ <code className="text-zinc-200">{`{ id, audioUrl, chars, cost }`}</code>
+          </p>
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            ลิมิต: ต่อบัญชี 10 ครั้ง/นาที และรวมทั้งเว็บ 10 ครั้ง/นาที ถ้าติดลิมิตจะได้{' '}
+            <code className="text-amber-300">HTTP 429</code> พร้อม{' '}
+            <code className="text-zinc-200">{`{ error, retryAfterSec }`}</code> และ Header{' '}
+            <code className="text-zinc-200">Retry-After</code> ให้รอตามจำนวนวินาทีนั้นแล้วค่อยส่งใหม่
           </p>
         </div>
 

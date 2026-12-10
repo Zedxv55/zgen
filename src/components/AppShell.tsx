@@ -64,7 +64,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             <Volume2 className="w-4 h-4" />
           </div>
           <span className="font-semibold text-base tracking-tight text-white whitespace-nowrap">
-            สตูดิโอเจนเสียง AI
+            zgen
           </span>
         </div>
 
@@ -131,7 +131,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       <header className="lg:hidden sticky top-0 z-30 bg-[#0F1218]/95 backdrop-blur border-b border-white/[0.08] px-4 py-3 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5 min-w-0">
           <Volume2 className="w-4 h-4 text-amber-400 shrink-0" />
-          <span className="font-semibold text-sm text-white truncate">สตูดิโอเจนเสียง AI</span>
+          <span className="font-semibold text-sm text-white truncate">zgen</span>
           <span className="text-zinc-600" aria-hidden="true">/</span>
           <span className="text-xs text-zinc-400 truncate">{currentLabel}</span>
         </div>

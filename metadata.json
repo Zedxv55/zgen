@@ -1,5 +1,5 @@
 {
-  "name": "สตูดิโอเจนเสียง AI",
+  "name": "zgen",
   "description": "เว็บแอปสตูดิโอสร้างเสียงพูดและโคลนเสียงด้วย AI ภาษาไทย พร้อมระบบประวัติ โทเค็น REST API และหน้าจัดการสำหรับแอดมิน",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

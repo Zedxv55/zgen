@@ -12,8 +12,10 @@ import {
   Star,
   Trash2,
   Users,
+  Mic,
 } from 'lucide-react';
 import { AudioPlayer } from '../components/AudioPlayer';
+import { SharedVoicesAdmin } from '../components/SharedVoicesAdmin';
 import {
   deleteModel,
   fetchAllModels,
@@ -42,7 +44,7 @@ interface AdminPageProps {
   onSystemConfigChanged: () => void;
 }
 
-type AdminTab = 'models' | 'users' | 'stats' | 'settings';
+type AdminTab = 'models' | 'voices' | 'users' | 'stats' | 'settings';
 
 export const AdminPage: React.FC<AdminPageProps> = ({
   currentUser,
@@ -217,7 +219,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       const res = await requestSpeechGeneration({
         modelId: m.id,
         openrouterModelId: m.openrouterModelId,
-        text: 'สวัสดีครับ นี่คือเสียงทดสอบจากระบบผู้ดูแลสตูดิโอเจนเสียง AI',
+        text: 'สวัสดีครับ นี่คือเสียงทดสอบจากระบบผู้ดูแล zgen',
         isAdminTest: true,
       });
       setTestAudioUrl((prev) => {
@@ -329,13 +331,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">ศูนย์จัดการผู้ดูแลระบบ</h1>
           <p className="text-sm text-zinc-400 mt-1">
-            จัดการโมเดลเสียง บัญชีผู้ใช้ โทเค็น สถิติการใช้งาน และประกาศระบบ
+            จัดการโมเดลเสียง คลังเสียง บัญชีผู้ใช้ โทเค็น สถิติการใช้งาน และประกาศระบบ
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1 p-1 bg-[#13161D] border border-white/[0.08] rounded-lg self-start">
           {[
             { id: 'models', label: 'จัดการโมเดล', icon: <Cpu className="w-3.5 h-3.5" /> },
+            { id: 'voices', label: 'คลังเสียง', icon: <Mic className="w-3.5 h-3.5" /> },
             { id: 'users', label: 'จัดการผู้ใช้', icon: <Users className="w-3.5 h-3.5" /> },
             { id: 'stats', label: 'สถิติ & Log', icon: <BarChart3 className="w-3.5 h-3.5" /> },
             { id: 'settings', label: 'ตั้งค่าระบบ', icon: <Settings className="w-3.5 h-3.5" /> },
@@ -936,6 +939,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAB: SHARED VOICE LIBRARY */}
+      {tab === 'voices' && (
+        <SharedVoicesAdmin adminEmail={currentUser.email} onNotice={flashNotice} />
       )}
 
       {/* TAB 4: SYSTEM SETTINGS */}

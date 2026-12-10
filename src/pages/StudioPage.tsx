@@ -1,21 +1,29 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, Save, Trash2, Upload, Volume2 } from 'lucide-react';
+import { Check, Loader2, Lock, Save, Trash2, Upload, Volume2 } from 'lucide-react';
 import { AudioPlayer } from '../components/AudioPlayer';
 import { VoiceRecorder } from '../components/VoiceRecorder';
 import {
   createVoiceProfile,
   deleteVoiceProfile,
+  fetchSharedVoices,
   fetchVoiceProfiles,
   saveGenerationRecord,
 } from '../services/firestoreService';
-import { requestSpeechGeneration } from '../services/ttsClient';
-import type { TTSModel, UserProfile, VoiceProfile } from '../types/studio';
+import { RateLimitError, requestSpeechGeneration } from '../services/ttsClient';
+import type { SharedVoice, TTSModel, UserProfile, VoiceProfile } from '../types/studio';
 import { blobToDataUrl, prepareReferenceAudio } from '../utils/audioUtils';
 import {
   canAffordGeneration,
   countChars,
   EMOTION_TAGS,
+  isAdminEmail,
+  RATE_LIMIT_PER_MIN,
 } from '../utils/studioLogic';
+
+/** ประโยคให้ผู้ใช้อ่านตอนอัดเสียงตัวเอง เพื่อใช้เป็นเสียงต้นแบบและคำถอดเสียง */
+const OWN_VOICE_SCRIPT =
+  'สวัสดีครับ วันนี้อากาศดีมาก ผมกำลังอัดเสียงของตัวเองเพื่อใช้ในการสร้างเสียงพูด ' +
+  'หนึ่ง สอง สาม สี่ ห้า ขอบคุณที่รับฟังนะครับ แล้วพบกันใหม่';
 
 interface StudioPageProps {
   user: UserProfile;
@@ -29,6 +37,14 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
   const [text, setText] = useState('');
   const [mode, setMode] = useState<'standard' | 'clone'>('standard');
   const [selectedVoice, setSelectedVoice] = useState<string>('default');
+  const isAdmin = isAdminEmail(user.email);
+
+  // Shared voice library (คลังเสียงกลาง)
+  const [sharedVoices, setSharedVoices] = useState<SharedVoice[]>([]);
+  const [selectedSharedId, setSelectedSharedId] = useState<string>('');
+
+  // Rate-limit cooldown (วินาทีที่ต้องรอ)
+  const [cooldownSec, setCooldownSec] = useState(0);
 
   // Voice cloning state
   const [voiceProfiles, setVoiceProfiles] = useState<VoiceProfile[]>([]);
@@ -63,6 +79,18 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
       setSelectedModelId(defaultModel?.id || models[0].id);
     }
   }, [models, defaultModel, selectedModelId]);
+
+  useEffect(() => {
+    void fetchSharedVoices()
+      .then(setSharedVoices)
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const t = setTimeout(() => setCooldownSec((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [cooldownSec]);
 
   useEffect(() => {
     void fetchVoiceProfiles(user.uid)
@@ -215,6 +243,20 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
       return;
     }
 
+    if (cooldownSec > 0) {
+      setErrorMsg(`ติดลิมิตการใช้งาน กรุณารออีก ${cooldownSec} วินาที แล้วค่อยเจนต่อ`);
+      return;
+    }
+
+    const sharedVoice =
+      mode === 'standard' && selectedSharedId
+        ? sharedVoices.find((v) => v.id === selectedSharedId)
+        : undefined;
+    if (sharedVoice && !currentModel.supportsCloning) {
+      setErrorMsg('โมเดลที่เลือกใช้เสียงจากคลังไม่ได้ กรุณาเปลี่ยนโมเดลหรือเลือกเสียงเริ่มต้น');
+      return;
+    }
+
     if (mode === 'clone') {
       if (!currentModel.supportsCloning) {
         setErrorMsg('โมเดลที่เลือกไม่รองรับการโคลนเสียง กรุณาเปลี่ยนโมเดล');
@@ -225,7 +267,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
         return;
       }
       if (!consentChecked) {
-        setErrorMsg('กรุณาติ๊กยืนยันว่า "นี่คือเสียงของฉันเอง หรือได้รับอนุญาตจากเจ้าของเสียงแล้ว"');
+        setErrorMsg('กรุณาติ๊กยืนยันว่า "นี่คือเสียงของฉันเอง"');
         return;
       }
     }
@@ -244,13 +286,20 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     setGenerating(true);
     const started = Date.now();
     try {
+      let sharedRefDataUrl: string | undefined;
+      if (sharedVoice) {
+        const res = await fetch(sharedVoice.audioUrl);
+        if (!res.ok) throw new Error('โหลดเสียงจากคลังไม่สำเร็จ กรุณาลองใหม่');
+        sharedRefDataUrl = await blobToDataUrl(await res.blob());
+      }
+
       const response = await requestSpeechGeneration({
         modelId: currentModel.id,
         openrouterModelId: currentModel.openrouterModelId,
         text: text.trim(),
-        voice: mode === 'standard' ? selectedVoice : undefined,
-        referenceAudioBase64: mode === 'clone' ? refAudioDataUrl : undefined,
-        referenceText: mode === 'clone' ? referenceText : undefined,
+        voice: mode === 'standard' && !sharedVoice ? selectedVoice : undefined,
+        referenceAudioBase64: mode === 'clone' ? refAudioDataUrl : sharedRefDataUrl,
+        referenceText: mode === 'clone' ? referenceText : sharedVoice?.referenceText || undefined,
       });
 
       setResultAudioUrl((prev) => {
@@ -271,8 +320,8 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
         modelId: currentModel.id,
         modelName: currentModel.displayName,
         text: text.trim(),
-        voice: mode === 'clone' ? 'cloned' : selectedVoice,
-        isCloned: mode === 'clone',
+        voice: mode === 'clone' ? 'cloned' : sharedVoice ? `library:${sharedVoice.name}`.slice(0, 120) : selectedVoice,
+        isCloned: mode === 'clone' || Boolean(sharedVoice),
         chars: response.chars,
         cost: response.cost,
         status: 'success',
@@ -284,6 +333,11 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     } catch (err) {
       const message = err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการสร้างเสียง';
       setErrorMsg(message);
+      if (err instanceof RateLimitError) {
+        // ติดลิมิต: ไม่ต้องบันทึกเป็น error ในประวัติ แค่นับถอยหลังให้รอ
+        setCooldownSec(err.retryAfterSec);
+        return;
+      }
       await saveGenerationRecord({
         id: `gen_${Date.now().toString(36)}`,
         uid: user.uid,
@@ -314,7 +368,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
           </p>
         </div>
         <div className="text-xs text-zinc-400 tabular-nums">
-          <span>จำกัดคำขอ 10 ครั้ง/นาที</span>
+          <span>จำกัดคำขอ {RATE_LIMIT_PER_MIN} ครั้ง/นาที</span>
           <span className="mx-2 text-zinc-600" aria-hidden="true">·</span>
           <span>รูปแบบผลลัพธ์ MP3</span>
         </div>
@@ -352,7 +406,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
               rows={7}
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="พิมพ์ข้อความภาษาไทยหรือภาษาอังกฤษที่ต้องการให้ AI อ่านออกเสียง เช่น [excited] สวัสดีครับ ยินดีต้อนรับสู่สตูดิโอเจนเสียง AI!"
+              placeholder="พิมพ์ข้อความภาษาไทยหรือภาษาอังกฤษที่ต้องการให้ AI อ่านออกเสียง เช่น [excited] สวัสดีครับ ยินดีต้อนรับสู่ zgen!"
               className="w-full bg-[#0B0D11] border border-white/[0.08] focus:border-amber-500/60 focus:outline-none rounded-lg px-4 py-3 text-sm text-white placeholder:text-zinc-500 leading-relaxed resize-y"
             />
 
@@ -393,7 +447,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
               <button
                 type="button"
                 onClick={handleGenerate}
-                disabled={generating || overCharLimit || !text.trim()}
+                disabled={generating || overCharLimit || !text.trim() || cooldownSec > 0}
                 className="px-6 py-3 text-sm font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 {generating ? (
@@ -401,6 +455,8 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>กำลังเจนเสียง...</span>
                   </>
+                ) : cooldownSec > 0 ? (
+                  <span className="tabular-nums">ติดลิมิต รออีก {cooldownSec} วินาที</span>
                 ) : (
                   <>
                     <Volume2 className="w-4 h-4" />
@@ -433,7 +489,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
               </div>
               <AudioPlayer
                 src={resultAudioUrl}
-                downloadFilename={`voice-studio-${Date.now()}.mp3`}
+                downloadFilename={`zgen-${Date.now()}.mp3`}
               />
             </div>
           )}
@@ -489,7 +545,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  เสียงมาตรฐาน
+                  เลือกเสียง
                 </button>
                 <button
                   type="button"
@@ -503,28 +559,80 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  โคลนเสียง
+                  โคลนเสียงตัวเอง
                 </button>
               </div>
 
               {mode === 'standard' ? (
-                <div className="space-y-2">
-                  <label htmlFor="voice-select" className="text-xs font-medium text-zinc-300 block">
-                    เลือกโทนเสียง
-                  </label>
-                  <select
-                    id="voice-select"
-                    value={selectedVoice}
-                    onChange={(e) => setSelectedVoice(e.target.value)}
-                    className="w-full bg-[#0B0D11] border border-white/[0.08] focus:border-amber-500/60 focus:outline-none rounded-lg px-3.5 py-2.5 text-sm text-white"
-                  >
-                    <option value="default">เสียงเริ่มต้นของโมเดล</option>
-                    {(currentModel?.voices || []).map((v) => (
-                      <option key={v.voiceId} value={v.voiceId}>
-                        {v.label} ({v.voiceId})
-                      </option>
-                    ))}
-                  </select>
+                <div className="space-y-3">
+                  <div className="space-y-2">
+                    <label htmlFor="voice-select" className="text-xs font-medium text-zinc-300 block">
+                      เสียงของโมเดล
+                    </label>
+                    <select
+                      id="voice-select"
+                      value={selectedSharedId ? '' : selectedVoice}
+                      onChange={(e) => {
+                        setSelectedVoice(e.target.value);
+                        setSelectedSharedId('');
+                      }}
+                      className="w-full bg-[#0B0D11] border border-white/[0.08] focus:border-amber-500/60 focus:outline-none rounded-lg px-3.5 py-2.5 text-sm text-white"
+                    >
+                      {selectedSharedId && <option value="">— ใช้เสียงจากคลังด้านล่าง —</option>}
+                      <option value="default">เสียงเริ่มต้นของโมเดล</option>
+                      {(currentModel?.voices || []).map((v) => (
+                        <option key={v.voiceId} value={v.voiceId}>
+                          {v.label} ({v.voiceId})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <span className="text-xs font-medium text-zinc-300 flex items-center gap-1.5">
+                      <Lock className="w-3 h-3 text-zinc-500" />
+                      คลังเสียง zgen ({sharedVoices.length})
+                    </span>
+                    {sharedVoices.length === 0 ? (
+                      <p className="text-xs text-zinc-500">ยังไม่มีเสียงในคลัง (แอดมินเพิ่มได้ที่หน้าแอดมิน → คลังเสียง)</p>
+                    ) : !currentModel?.supportsCloning ? (
+                      <p className="text-xs text-zinc-500">โมเดลนี้ใช้เสียงจากคลังไม่ได้ กรุณาเลือกโมเดลที่รองรับโคลนเสียง</p>
+                    ) : (
+                      <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                        {sharedVoices.map((v) => {
+                          const isSelected = selectedSharedId === v.id;
+                          return (
+                            <div
+                              key={v.id}
+                              className={`rounded-lg border px-3 py-2 space-y-2 ${
+                                isSelected
+                                  ? 'bg-amber-500/10 border-amber-500/40'
+                                  : 'bg-[#0B0D11] border-white/[0.08]'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setSelectedSharedId(isSelected ? '' : v.id)}
+                                aria-pressed={isSelected}
+                                className="w-full flex items-start justify-between gap-2 text-left cursor-pointer"
+                              >
+                                <span className="min-w-0">
+                                  <span className={`block text-xs font-medium ${isSelected ? 'text-amber-200' : 'text-zinc-200'}`}>
+                                    {v.name}
+                                  </span>
+                                  {v.description && (
+                                    <span className="block text-xs text-zinc-500 mt-0.5">{v.description}</span>
+                                  )}
+                                </span>
+                                {isSelected && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
+                              </button>
+                              <AudioPlayer src={v.audioUrl} compact allowDownload={false} />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -571,7 +679,23 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                     </div>
                   )}
 
-                  {/* Upload MP3/WAV */}
+                  <div className="text-xs text-zinc-300 bg-white/[0.03] border border-white/[0.08] rounded-lg px-3 py-2.5 space-y-1.5">
+                    <p className="font-medium text-zinc-200">โคลนได้เฉพาะเสียงของคุณเอง</p>
+                    <p className="text-zinc-400">
+                      กดอัดเสียงแล้วอ่านประโยคนี้ให้ชัด 10–60 วินาที เสียงที่บันทึกไว้จะเห็นและใช้ได้เฉพาะบัญชีนี้
+                    </p>
+                    <p className="text-amber-200 leading-relaxed">“{OWN_VOICE_SCRIPT}”</p>
+                    <button
+                      type="button"
+                      onClick={() => setReferenceText(OWN_VOICE_SCRIPT)}
+                      className="text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                    >
+                      ใช้ประโยคนี้เป็นคำถอดเสียง
+                    </button>
+                  </div>
+
+                  {/* Upload MP3/WAV (แอดมินเท่านั้น) */}
+                  {isAdmin && (
                   <div className="space-y-2">
                     <span className="text-xs font-medium text-zinc-300 block">
                       อัปโหลดไฟล์เสียงต้นแบบ (MP3 / WAV ความยาว 10–60 วินาที)
@@ -592,9 +716,10 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                       className="w-full px-4 py-2.5 text-xs font-medium bg-[#0B0D11] hover:bg-white/[0.04] border border-dashed border-white/20 rounded-lg text-zinc-300 flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <Upload className="w-4 h-4 text-amber-400" />
-                      <span>เลือกไฟล์ MP3 หรือ WAV จากเครื่อง</span>
+                      <span>เลือกไฟล์ MP3 หรือ WAV จากเครื่อง (แอดมิน)</span>
                     </button>
                   </div>
+                  )}
 
                   {/* Live Microphone Recorder */}
                   <VoiceRecorder
@@ -655,7 +780,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                       className="mt-0.5 w-4 h-4 accent-amber-500 rounded cursor-pointer shrink-0"
                     />
                     <span className="leading-relaxed">
-                      นี่คือเสียงของฉันเอง หรือได้รับอนุญาตจากเจ้าของเสียงแล้ว
+                      นี่คือเสียงของฉันเอง ไม่ใช่เสียงของบุคคลอื่น
                     </span>
                   </label>
                 </div>

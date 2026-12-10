@@ -124,7 +124,7 @@ export default function App() {
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#0B0D11] text-zinc-400 flex items-center justify-center text-sm">
-        กำลังโหลดสตูดิโอเจนเสียง AI...
+        กำลังโหลด zgen...
       </div>
     );
   }

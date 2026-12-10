@@ -6,6 +6,8 @@ interface AudioPlayerProps {
   downloadFilename?: string;
   label?: string;
   compact?: boolean;
+  /** ปิดปุ่มดาวน์โหลด เช่น เสียงในคลังกลางที่ให้ฟังได้แต่ไม่ให้โหลดไฟล์ต้นแบบ */
+  allowDownload?: boolean;
 }
 
 function formatTime(sec: number): string {
@@ -17,9 +19,10 @@ function formatTime(sec: number): string {
 
 export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   src,
-  downloadFilename = 'voice-studio.mp3',
+  downloadFilename = 'zgen.mp3',
   label,
   compact = false,
+  allowDownload = true,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -121,6 +124,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           </span>
         </div>
 
+        {allowDownload && (
         <button
           type="button"
           onClick={handleDownload}
@@ -130,6 +134,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           <Download className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">ดาวน์โหลด MP3</span>
         </button>
+        )}
       </div>
     </div>
   );

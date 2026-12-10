@@ -19,6 +19,7 @@ import { db, handleFirestoreError, OperationType, storage } from '../lib/firebas
 import type {
   ApiKeyRecord,
   GenerationRecord,
+  SharedVoice,
   SystemConfig,
   TTSModel,
   UserProfile,
@@ -521,3 +522,88 @@ export function formatThaiDate(value: unknown): string {
 }
 
 export type { UserRole };
+
+// ---------------------------------------------------------------------------
+// คลังเสียงกลาง (sharedVoices): แอดมินเพิ่ม ผู้ใช้ทุกคนเลือกใช้ได้
+// ---------------------------------------------------------------------------
+
+export async function fetchSharedVoices(includeDisabled = false): Promise<SharedVoice[]> {
+  const path = 'sharedVoices';
+  try {
+    const q = includeDisabled
+      ? query(collection(db, 'sharedVoices'))
+      : query(collection(db, 'sharedVoices'), where('enabled', '==', true));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as SharedVoice)
+      .sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createSharedVoice(params: {
+  name: string;
+  description: string;
+  referenceText: string;
+  audioBlob: Blob;
+  durationSec: number;
+  mimeType: string;
+  order: number;
+  adminEmail: string;
+}): Promise<SharedVoice> {
+  const id = generateSafeId('sv');
+  const ext = params.mimeType.includes('mpeg') ? 'mp3' : 'wav';
+  const storagePath = `sharedVoices/${id}.${ext}`;
+  const storageRef = ref(storage, storagePath);
+
+  await uploadBytes(storageRef, params.audioBlob, { contentType: params.mimeType });
+  const audioUrl = await getDownloadURL(storageRef);
+
+  const payload = {
+    id,
+    name: params.name.trim(),
+    description: params.description.trim(),
+    referenceText: params.referenceText.trim(),
+    storagePath,
+    audioUrl,
+    durationSec: Number(params.durationSec.toFixed(1)),
+    mimeType: params.mimeType,
+    enabled: true,
+    order: params.order,
+    createdBy: params.adminEmail,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'sharedVoices', id), payload);
+  } catch (error) {
+    await deleteObject(storageRef).catch(() => {});
+    handleFirestoreError(error, OperationType.CREATE, `sharedVoices/${id}`);
+  }
+
+  return { ...payload, createdAt: new Date(), updatedAt: new Date() };
+}
+
+export async function updateSharedVoice(
+  id: string,
+  patch: Partial<Pick<SharedVoice, 'name' | 'description' | 'referenceText' | 'enabled' | 'order'>>
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'sharedVoices', id), { ...patch, updatedAt: serverTimestamp() });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `sharedVoices/${id}`);
+  }
+}
+
+export async function deleteSharedVoice(id: string, storagePath: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'sharedVoices', id));
+    if (storagePath) {
+      await deleteObject(ref(storage, storagePath)).catch(() => {});
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `sharedVoices/${id}`);
+  }
+}

@@ -12,9 +12,11 @@ import {
   checkSlidingWindowRateLimit,
   countChars,
   DEFAULT_MODELS,
+  GLOBAL_RATE_LIMIT_PER_MIN,
   isAdminEmail,
   MAX_RETRIES,
   MIN_AUDIO_BYTES,
+  rateLimitMessageThai,
   RETRY_DELAY_MS,
   shouldRetryOpenRouterResponse,
   translateOpenRouterErrorToThai,
@@ -41,6 +43,8 @@ if (firebaseConfig.projectId && firebaseConfig.projectId !== 'remixed-project-id
 
 // In-memory rate limit tracking for preview server (10 req/min/user)
 const userRateLimitBuckets = new Map<string, number[]>();
+// ลิมิตรวมทั้งเว็บ (ทุกคนรวมกัน)
+let globalRateLimitBucket: number[] = [];
 
 class NonRetryableError extends Error {}
 
@@ -70,7 +74,7 @@ async function callOpenRouterTTS(params: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
           'HTTP-Referer': process.env.APP_URL || 'http://localhost:3000',
-          'X-Title': 'AI Voice Studio TH',
+          'X-Title': 'zgen',
         },
         body: JSON.stringify(body),
       });
@@ -350,17 +354,20 @@ async function startServer() {
       return;
     }
 
-    // Rate limit check (10 req/min/user)
+    // Rate limit: ต่อผู้ใช้ 10 ครั้ง/นาที และรวมทั้งเว็บ 10 ครั้ง/นาที
+    // เช็กทั้งสองก่อน แล้วค่อยนับ เพื่อไม่ให้คำขอที่ถูกปฏิเสธไปกินโควตา
     const now = Date.now();
-    const bucket = userRateLimitBuckets.get(authResult.uid) || [];
-    const rateCheck = checkSlidingWindowRateLimit(bucket, now);
-    userRateLimitBuckets.set(authResult.uid, rateCheck.updatedTimestamps);
-    if (!rateCheck.allowed) {
-      res.status(429).json({
-        error: `คุณส่งคำขอถี่เกินไป (จำกัด 10 ครั้งต่อนาที) กรุณารอ ${rateCheck.retryAfterSec} วินาที`,
-      });
+    const userCheck = checkSlidingWindowRateLimit(userRateLimitBuckets.get(authResult.uid) || [], now);
+    const globalCheck = checkSlidingWindowRateLimit(globalRateLimitBucket, now, GLOBAL_RATE_LIMIT_PER_MIN);
+    if (!userCheck.allowed || !globalCheck.allowed) {
+      const scope = !userCheck.allowed ? 'user' : 'global';
+      const retryAfterSec = Math.max(userCheck.retryAfterSec, globalCheck.retryAfterSec);
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: rateLimitMessageThai(scope, retryAfterSec), retryAfterSec, scope });
       return;
     }
+    userRateLimitBuckets.set(authResult.uid, userCheck.updatedTimestamps);
+    globalRateLimitBucket = globalCheck.updatedTimestamps;
 
     // Verify user profile status from Firestore REST (disabled, unlimited, tokenBalance)
     const userDoc = parseFirestoreDoc(await firestoreRestGetDoc('users', authResult.uid, authResult.idToken));

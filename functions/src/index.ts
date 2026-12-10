@@ -106,6 +106,16 @@ app.get('/api/models', authenticateRequest, async (_req: AuthenticatedRequest, r
   res.json({ models });
 });
 
+// GET /api/voices — คลังเสียงกลางที่เปิดใช้ (ใช้ id ส่งเป็น sharedVoiceId ตอนเจน)
+app.get('/api/voices', authenticateRequest, async (_req: AuthenticatedRequest, res: Response) => {
+  const snap = await db.collection('sharedVoices').where('enabled', '==', true).get();
+  const voices = snap.docs
+    .map((d) => d.data())
+    .sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0))
+    .map((v) => ({ id: v.id, name: v.name, description: v.description, durationSec: v.durationSec }));
+  res.json({ voices });
+});
+
 // GET /api/me — Authenticated user profile and token balance
 app.get('/api/me', authenticateRequest, async (req: AuthenticatedRequest, res: Response) => {
   const u = req.authUser!;
@@ -139,8 +149,15 @@ app.post('/api/generate', authenticateRequest, async (req: AuthenticatedRequest,
   const u = req.authUser!;
   const rateCheck = await enforceRateLimit(db, u.uid);
   if (!rateCheck.allowed) {
+    const sec = rateCheck.retryAfterSec;
+    res.setHeader('Retry-After', String(sec));
     res.status(429).json({
-      error: `ส่งคำขอเกินกำหนด (10 ครั้ง/นาที) กรุณารอ ${rateCheck.retryAfterSec} วินาที`,
+      error:
+        rateCheck.scope === 'global'
+          ? `ติดลิมิต: ตอนนี้มีการเจนเสียงพร้อมกันครบ 10 ครั้งในนาทีนี้แล้ว กรุณารออีก ${sec} วินาที แล้วค่อยเจนต่อ`
+          : `ติดลิมิต: คุณเจนครบ 10 ครั้งในนาทีนี้แล้ว กรุณารออีก ${sec} วินาที แล้วค่อยเจนต่อ`,
+      retryAfterSec: sec,
+      scope: rateCheck.scope,
     });
     return;
   }
@@ -151,6 +168,7 @@ app.post('/api/generate', authenticateRequest, async (req: AuthenticatedRequest,
     text,
     voice,
     voiceProfileId,
+    sharedVoiceId,
     referenceAudioBase64,
     referenceText,
     returnBase64,
@@ -214,6 +232,19 @@ app.post('/api/generate', authenticateRequest, async (req: AuthenticatedRequest,
     const [fileBytes] = await getStorage().bucket().file(storagePath).download();
     const mime = String(vp.mimeType || 'audio/wav');
     resolvedRefBase64 = `data:${mime};base64,${fileBytes.toString('base64')}`;
+  }
+
+  // เสียงจากคลังกลาง (แอดมินเพิ่มไว้ ทุกคนใช้ได้)
+  if (sharedVoiceId && typeof sharedVoiceId === 'string' && !resolvedRefBase64) {
+    const svSnap = await db.collection('sharedVoices').doc(sharedVoiceId).get();
+    if (!svSnap.exists || svSnap.data()?.enabled !== true) {
+      res.status(404).json({ error: 'ไม่พบเสียงในคลังที่ระบุ ดูรายการได้ที่ GET /api/voices' });
+      return;
+    }
+    const sv = svSnap.data()!;
+    resolvedRefText = resolvedRefText || String(sv.referenceText || '');
+    const [fileBytes] = await getStorage().bucket().file(String(sv.storagePath)).download();
+    resolvedRefBase64 = `data:${String(sv.mimeType || 'audio/wav')};base64,${fileBytes.toString('base64')}`;
   }
 
   const isCloned = Boolean(resolvedRefBase64);
@@ -334,7 +365,7 @@ app.post('/api/admin/test-model', authenticateRequest, async (req: Authenticated
   const { openrouterModelId, text } = req.body || {};
   const sampleText = typeof text === 'string' && text.trim()
     ? text.trim()
-    : 'สวัสดีครับ นี่คือการทดสอบเสียงจากสตูดิโอเจนเสียง AI';
+    : 'สวัสดีครับ นี่คือการทดสอบเสียงจากzgen';
 
   try {
     const { buffer } = await generateSpeechWithRetry({

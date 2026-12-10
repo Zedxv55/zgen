@@ -29,7 +29,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <Volume2 className="w-4 h-4" />
           </div>
           <span className="font-semibold text-base tracking-tight text-white whitespace-nowrap">
-            สตูดิโอเจนเสียง AI
+            zgen
           </span>
         </div>
         <span className="text-xs text-zinc-400 whitespace-nowrap hidden sm:inline">

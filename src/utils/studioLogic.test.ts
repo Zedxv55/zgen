@@ -5,6 +5,8 @@ import {
   calculateGenerationCost,
   canAffordGeneration,
   checkSlidingWindowRateLimit,
+  GLOBAL_RATE_LIMIT_PER_MIN,
+  rateLimitMessageThai,
   isAdminEmail,
   maskApiKey,
   shouldRetryOpenRouterResponse,
@@ -96,4 +98,22 @@ test('checkSlidingWindowRateLimit enforces 10 requests per minute', () => {
 test('maskApiKey and Thai error translator return readable strings', () => {
   assert.equal(maskApiKey('sk_studio_abcdef1234567890'), 'sk_studio_...7890');
   assert.ok(translateOpenRouterErrorToThai(502).includes('5xx'));
+});
+
+test('ลิมิตรวมทั้งเว็บ: 10 คนเจนพร้อมกัน คนที่ 11 ต้องรอจนครบนาที', () => {
+  let bucket: number[] = [];
+  const start = 1_000_000;
+  for (let i = 0; i < GLOBAL_RATE_LIMIT_PER_MIN; i++) {
+    const r = checkSlidingWindowRateLimit(bucket, start + i * 100, GLOBAL_RATE_LIMIT_PER_MIN);
+    assert.equal(r.allowed, true);
+    bucket = r.updatedTimestamps;
+  }
+  const blocked = checkSlidingWindowRateLimit(bucket, start + 5_000, GLOBAL_RATE_LIMIT_PER_MIN);
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.retryAfterSec, 55);
+  assert.match(rateLimitMessageThai('global', blocked.retryAfterSec), /ติดลิมิต.*รออีก 55 วินาที/);
+
+  // ครบนาทีแล้ว เจนต่อได้
+  const later = checkSlidingWindowRateLimit(bucket, start + 60_001, GLOBAL_RATE_LIMIT_PER_MIN);
+  assert.equal(later.allowed, true);
 });
