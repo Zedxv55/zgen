@@ -1,6 +1,6 @@
 import express from 'express';
 import dotenv from 'dotenv';
-import firebaseConfigJson from '../firebase-applet-config.json';
+import firebaseConfigJson from '../firebase-applet-config.json' with { type: 'json' };
 import crypto from 'crypto';
 import { initializeApp, getApps, getApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -24,7 +24,7 @@ import {
   toSpeakableText,
   shouldRetryOpenRouterResponse,
   translateOpenRouterErrorToThai,
-} from '../src/utils/studioLogic';
+} from '../src/utils/studioLogic.js';
 
 dotenv.config();
 
