@@ -42,6 +42,7 @@ export const BUILTIN_VOICE_SCRIPT =
 export const BUILTIN_VOICES: Array<{ id: string; name: string; description: string; nativeVoiceId: string; file?: string; referenceText?: string }> = [
   { id: 'builtin-liam', name: 'Liam', description: 'เสียงหลักของ zgen', nativeVoiceId: '', file: 'liam-ref', referenceText: '' },
   { id: 'builtin-atlas', name: 'Atlas', description: 'เสียงเล่าเรื่อง', nativeVoiceId: '', file: 'atlas-ref', referenceText: '' },
+  { id: 'builtin-saga', name: 'Saga', description: 'เล่าเรื่อง โทนสูงกว่า Atlas', nativeVoiceId: '', file: 'saga-ref', referenceText: '' },
   { id: 'builtin-sabrina', name: 'Sabrina', description: 'โทนสูง', nativeVoiceId: 'sabrina' },
   { id: 'builtin-cecily', name: 'Cecily', description: 'โทนกลาง', nativeVoiceId: 'cecily' },
   { id: 'builtin-nadine', name: 'Nadine', description: 'โทนกลาง', nativeVoiceId: 'nadine' },

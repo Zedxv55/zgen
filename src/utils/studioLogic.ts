@@ -122,6 +122,18 @@ export const BUILTIN_VOICES: BuiltinVoice[] = [
     previewUrl: `/voices/atlas.mp3?v=${VOICE_FILES_VERSION}`,
     referenceText: '',
   },
+  // เสียงเล่าเรื่องชุดที่สอง: เสียงของเจ้าของเว็บ (saga-ref.mp3 = ต้นแบบ, saga.mp3 = เสียงตัวอย่าง)
+  {
+    id: 'builtin-saga',
+    name: 'Saga',
+    description: 'เล่าเรื่อง โทนสูงกว่า Atlas',
+    nativeVoiceId: '',
+    featured: true,
+    badge: 'เสียงเล่าเรื่อง',
+    audioUrl: `/voices/saga-ref.mp3?v=${VOICE_FILES_VERSION}`,
+    previewUrl: `/voices/saga.mp3?v=${VOICE_FILES_VERSION}`,
+    referenceText: '',
+  },
   ...[
   { id: 'builtin-sabrina', name: 'Sabrina', description: 'โทนสูง', nativeVoiceId: 'sabrina' },
   { id: 'builtin-cecily', name: 'Cecily', description: 'โทนกลาง', nativeVoiceId: 'cecily' },
