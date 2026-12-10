@@ -9,6 +9,7 @@ import {
   rateLimitMessageThai,
   modelNeedsReference,
   toSpeakableText,
+  resolveApiBaseUrl,
   needsPcmFallback,
   parsePcmContentType,
   pcmToWav,
@@ -146,4 +147,11 @@ test('ชื่อเว็บ zgen อ่านว่า ซีเจน', () =
   assert.equal(toSpeakableText('ยินดีต้อนรับสู่zgen!'), 'ยินดีต้อนรับสู่ซีเจน!');
   assert.equal(toSpeakableText('Z-Gen และ Z Gen'), 'ซีเจน และ ซีเจน');
   assert.equal(toSpeakableText('zgenerator'), 'zgenerator');
+});
+
+test('VITE_FUNCTIONS_BASE_URL ใช้ได้เฉพาะ URL เต็ม', () => {
+  assert.equal(resolveApiBaseUrl('ai.studio'), '');
+  assert.equal(resolveApiBaseUrl(''), '');
+  assert.equal(resolveApiBaseUrl(undefined), '');
+  assert.equal(resolveApiBaseUrl('https://api.example.com/'), 'https://api.example.com');
 });

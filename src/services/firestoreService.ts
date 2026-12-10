@@ -556,6 +556,11 @@ export async function fetchSharedVoices(includeDisabled = false): Promise<Shared
       .map((d) => d.data() as SharedVoice)
       .sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0));
   } catch (error) {
+    // ถ้ายังไม่ได้อัปเดต firestore.rules ใน Firebase ผู้ใช้ทั่วไปจะอ่านคลังไม่ได้:
+    // แค่ไม่แสดงเสียงที่แอดมินเพิ่ม (เสียงเริ่มต้นยังใช้ได้) ไม่ต้องขึ้น error ในคอนโซล
+    if (!includeDisabled && String((error as { code?: string })?.code || error).includes('permission')) {
+      return [];
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }

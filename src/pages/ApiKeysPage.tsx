@@ -1,3 +1,4 @@
+import { resolveApiBaseUrl } from '../utils/studioLogic';
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
 import {
@@ -24,7 +25,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
   const [error, setError] = useState('');
 
   const baseUrl =
-    (import.meta.env.VITE_FUNCTIONS_BASE_URL as string | undefined)?.replace(/\/$/, '') ||
+    resolveApiBaseUrl(import.meta.env.VITE_FUNCTIONS_BASE_URL as string | undefined) ||
     window.location.origin;
 
   useEffect(() => {

@@ -6,6 +6,15 @@ export const MIN_AUDIO_BYTES = 5 * 1024; // 5KB threshold for valid MP3
 export const MAX_RETRIES = 4;
 export const RETRY_DELAY_MS = 3000;
 export const RATE_LIMIT_PER_MIN = 10;
+
+/**
+ * อ่าน VITE_FUNCTIONS_BASE_URL อย่างปลอดภัย: ใช้ได้เฉพาะ URL เต็มที่ขึ้นต้นด้วย http(s)://
+ * ค่าอื่น (เช่น "ai.studio" ที่ AI Studio ใส่มาเอง) ไม่ใช้ แล้วเรียก /api ของเว็บตัวเองแทน
+ */
+export function resolveApiBaseUrl(raw: string | undefined | null): string {
+  const value = (raw || '').trim().replace(/\/+$/, '');
+  return /^https?:\/\/[^/\s]+/i.test(value) ? value : '';
+}
 /** ลิมิตรวมทั้งเว็บ (ทุกคน + AI ที่เรียกผ่าน API รวมกัน) ต่อนาที กันโควตาโมเดลฟรีหมด */
 export const GLOBAL_RATE_LIMIT_PER_MIN = 10;
 

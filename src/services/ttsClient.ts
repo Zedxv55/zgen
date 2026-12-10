@@ -1,7 +1,9 @@
 import { auth } from '../lib/firebase';
 import { base64ToMp3Blob } from '../utils/audioUtils';
+import { resolveApiBaseUrl } from '../utils/studioLogic';
 
-const BASE_URL = (import.meta.env.VITE_FUNCTIONS_BASE_URL as string | undefined)?.replace(/\/$/, '') || '';
+// ค่าที่ไม่ใช่ URL เต็ม (เช่น "ai.studio") จะถูกข้าม แล้วใช้ /api ของเว็บตัวเอง
+const BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_FUNCTIONS_BASE_URL as string | undefined);
 
 /** ติดลิมิตจำนวนคำขอ ให้รอ retryAfterSec วินาทีแล้วค่อยเจนต่อ */
 export class RateLimitError extends Error {
