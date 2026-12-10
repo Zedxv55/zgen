@@ -7,7 +7,6 @@ import {
   Menu,
   Mic2,
   ShieldCheck,
-  Volume2,
   X,
 } from 'lucide-react';
 import type { AppPage, UserProfile } from '../types/studio';
@@ -60,9 +59,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-white/[0.08] lg:bg-[#0F1218] lg:sticky lg:top-0 lg:h-screen">
         <div className="px-5 py-5 border-b border-white/[0.08] flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
-            <Volume2 className="w-4 h-4" />
-          </div>
+          <img src="/logo-256.png" alt="" aria-hidden="true" className="w-9 h-9 object-contain shrink-0" />
           <span className="font-semibold text-base tracking-tight text-white whitespace-nowrap">
             zgen
           </span>
@@ -130,7 +127,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Mobile Header (compact single row <= 15% height) */}
       <header className="lg:hidden sticky top-0 z-30 bg-[#0F1218]/95 backdrop-blur border-b border-white/[0.08] px-4 py-3 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Volume2 className="w-4 h-4 text-amber-400 shrink-0" />
+          <img src="/logo-256.png" alt="" aria-hidden="true" className="w-7 h-7 object-contain shrink-0" />
           <span className="font-semibold text-sm text-white truncate">zgen</span>
           <span className="text-zinc-600" aria-hidden="true">/</span>
           <span className="text-xs text-zinc-400 truncate">{currentLabel}</span>

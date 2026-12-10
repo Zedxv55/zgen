@@ -1,5 +1,4 @@
 import React from 'react';
-import { Volume2 } from 'lucide-react';
 
 interface LoginPageProps {
   onLogin: () => void;
@@ -25,9 +24,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       <header className="px-6 sm:px-10 py-5 border-b border-white/[0.06] flex items-center justify-between gap-8">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
-            <Volume2 className="w-4 h-4" />
-          </div>
+          <img src="/logo-256.png" alt="" aria-hidden="true" className="w-9 h-9 object-contain shrink-0" />
           <span className="font-semibold text-base tracking-tight text-white whitespace-nowrap">
             zgen
           </span>
@@ -40,6 +37,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       <main className="flex-1 flex items-center justify-center px-4 py-12">
         <div className="max-w-xl w-full space-y-8">
           <div className="space-y-4">
+            <img src="/logo-256.png" alt="โลโก้ zgen" className="w-24 h-24 sm:w-28 sm:h-28 object-contain" />
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white leading-tight [text-wrap:balance]">
               เปลี่ยนข้อความเป็นเสียงพูดธรรมชาติ และโคลนเสียงของคุณในสตูดิโอเดียว
             </h1>
