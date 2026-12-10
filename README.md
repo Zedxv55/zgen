@@ -113,8 +113,8 @@ firebase deploy --only firestore:rules,firestore:indexes,storage,functions,hosti
 ## Deploy บน Vercel
 
 - หน้าเว็บ: Vercel build ด้วย `npm run build` แล้วเสิร์ฟ `dist/`
-- API: `api/index.mjs` คือฟังก์ชันที่ Vercel รันจริง สร้างจาก `server/vercel.ts` ด้วย `npm run build:api` (รวมอยู่ใน `npm run build` แล้ว) เป็น JavaScript ที่บันเดิลแล้ว Vercel จึงไม่ต้องคอมไพล์ TypeScript เอง ทุกคำขอ `/api/*` ถูก rewrite มาที่นี่ (ดู `vercel.json`)
-- แก้โค้ดใน `server/*.ts` หรือ `src/utils/studioLogic.ts` แล้ว ต้องรัน `npm run build` และ commit `api/index.mjs` ด้วย
+- API: `api/index.mjs` คือฟังก์ชันที่ Vercel รันจริง (ตัวคั่นที่บอก error ตอนเริ่มทำงาน) โหลดแอปจาก `api/_app.mjs` ซึ่งสร้างจาก `server/vercel.ts` ด้วย `npm run build:api` (รวมอยู่ใน `npm run build` แล้ว) เป็น JavaScript ที่บันเดิลแล้ว Vercel จึงไม่ต้องคอมไพล์ TypeScript เอง ทุกคำขอ `/api/*` ถูก rewrite มาที่นี่ (ดู `vercel.json`)
+- แก้โค้ดใน `server/*.ts` หรือ `src/utils/studioLogic.ts` แล้ว ต้องรัน `npm run build` และ commit `api/_app.mjs` ด้วย
 - ต้องตั้ง Environment Variable `OPENROUTER_API_KEY` ใน Vercel → Project → Settings → Environment Variables แล้ว Redeploy
 - เพิ่มโดเมน `*.vercel.app` ของโปรเจกต์ใน Firebase → Authentication → Authorized domains
 - ข้อจำกัด: ขนาดคำขอสูงสุดประมาณ 4.5MB (ไฟล์โคลนเสียงยาวมากอาจเกิน), Rate limit ในหน่วยความจำนับแยกตามอินสแตนซ์ของ Vercel, แพ็กเกจ Hobby ห้ามใช้เชิงพาณิชย์
