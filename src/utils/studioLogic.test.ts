@@ -160,6 +160,7 @@ test('VITE_FUNCTIONS_BASE_URL ใช้ได้เฉพาะ URL เต็ม
 
 test('คีย์ OpenRouter: ตัดเครื่องหมายคำพูด และบอกเหตุผลจาก OpenRouter', () => {
   assert.equal(cleanApiKey(' "sk-or-v1-abc" '), 'sk-or-v1-abc');
+  assert.equal(cleanApiKey('Bearer sk-or-v1-abc'), 'sk-or-v1-abc');
   assert.equal(extractOpenRouterMessage('{"error":{"message":"User not found.","code":401}}'), 'User not found.');
   assert.match(translateOpenRouterErrorToThai(401, '{"error":{"message":"User not found."}}'), /User not found\./);
 });

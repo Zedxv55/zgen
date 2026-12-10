@@ -355,7 +355,12 @@ export function extractOpenRouterMessage(raw?: string): string {
 
 /** ตัดช่องว่างและเครื่องหมายคำพูดที่เผลอใส่มากับคีย์ใน Secrets */
 export function cleanApiKey(raw: string | undefined | null): string {
-  return (raw || '').trim().replace(/^["']|["']$/g, '').trim();
+  return (raw || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim()
+    .replace(/^bearer\s+/i, '')
+    .trim();
 }
 
 export function translateOpenRouterErrorToThai(status: number, rawMessage?: string): string {

@@ -56,6 +56,13 @@ async function callOpenRouterTTS(params: {
   if (!apiKey) {
     throw new Error('ยังไม่ได้ตั้งค่า OPENROUTER_API_KEY ใน Secrets ของระบบ');
   }
+  if (!apiKey.startsWith('sk-or-')) {
+    // OpenRouter จะตอบแค่ "Missing Authentication header" ซึ่งเดายาก จึงบอกตรงๆ ตรงนี้
+    throw new NonRetryableError(
+      `ค่า OPENROUTER_API_KEY ที่ตั้งไว้ไม่ใช่คีย์ของ OpenRouter (ต้องขึ้นต้นด้วย sk-or-v1- แต่ค่าที่ตั้งขึ้นต้นด้วย "${apiKey.slice(0, 4)}…" ยาว ${apiKey.length} ตัวอักษร) ` +
+        'ให้แก้ค่าใน Environment Variables / Secrets แล้ว deploy ใหม่'
+    );
+  }
 
   let responseFormat: 'mp3' | 'pcm' = pcmOnlyModels.has(params.openrouterModelId) ? 'pcm' : 'mp3';
   // ชื่อเว็บ zgen ให้อ่านว่า "ซีเจน" ทุกโมเดล

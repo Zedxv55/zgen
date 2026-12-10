@@ -292,7 +292,7 @@ function extractOpenRouterMessage(raw) {
   }
 }
 function cleanApiKey(raw) {
-  return (raw || "").trim().replace(/^["']|["']$/g, "").trim();
+  return (raw || "").trim().replace(/^["']|["']$/g, "").trim().replace(/^bearer\s+/i, "").trim();
 }
 function translateOpenRouterErrorToThai(status, rawMessage) {
   if (status === 401 || status === 403) {
@@ -338,6 +338,11 @@ async function callOpenRouterTTS(params) {
   const apiKey = cleanApiKey(process.env.OPENROUTER_API_KEY);
   if (!apiKey) {
     throw new Error("\u0E22\u0E31\u0E07\u0E44\u0E21\u0E48\u0E44\u0E14\u0E49\u0E15\u0E31\u0E49\u0E07\u0E04\u0E48\u0E32 OPENROUTER_API_KEY \u0E43\u0E19 Secrets \u0E02\u0E2D\u0E07\u0E23\u0E30\u0E1A\u0E1A");
+  }
+  if (!apiKey.startsWith("sk-or-")) {
+    throw new NonRetryableError(
+      `\u0E04\u0E48\u0E32 OPENROUTER_API_KEY \u0E17\u0E35\u0E48\u0E15\u0E31\u0E49\u0E07\u0E44\u0E27\u0E49\u0E44\u0E21\u0E48\u0E43\u0E0A\u0E48\u0E04\u0E35\u0E22\u0E4C\u0E02\u0E2D\u0E07 OpenRouter (\u0E15\u0E49\u0E2D\u0E07\u0E02\u0E36\u0E49\u0E19\u0E15\u0E49\u0E19\u0E14\u0E49\u0E27\u0E22 sk-or-v1- \u0E41\u0E15\u0E48\u0E04\u0E48\u0E32\u0E17\u0E35\u0E48\u0E15\u0E31\u0E49\u0E07\u0E02\u0E36\u0E49\u0E19\u0E15\u0E49\u0E19\u0E14\u0E49\u0E27\u0E22 "${apiKey.slice(0, 4)}\u2026" \u0E22\u0E32\u0E27 ${apiKey.length} \u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23) \u0E43\u0E2B\u0E49\u0E41\u0E01\u0E49\u0E04\u0E48\u0E32\u0E43\u0E19 Environment Variables / Secrets \u0E41\u0E25\u0E49\u0E27 deploy \u0E43\u0E2B\u0E21\u0E48`
+    );
   }
   let responseFormat = pcmOnlyModels.has(params.openrouterModelId) ? "pcm" : "mp3";
   params = { ...params, text: toSpeakableText(params.text) };
