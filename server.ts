@@ -42,6 +42,8 @@ if (firebaseConfig.projectId && firebaseConfig.projectId !== 'remixed-project-id
 // In-memory rate limit tracking for preview server (10 req/min/user)
 const userRateLimitBuckets = new Map<string, number[]>();
 
+class NonRetryableError extends Error {}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function callOpenRouterTTS(params: {
@@ -81,7 +83,7 @@ async function callOpenRouterTTS(params: {
           await sleep(RETRY_DELAY_MS);
           continue;
         }
-        throw new Error(translateOpenRouterErrorToThai(response.status, lastErrorText));
+        throw new NonRetryableError(translateOpenRouterErrorToThai(response.status, lastErrorText));
       }
 
       const arrayBuffer = await response.arrayBuffer();
@@ -97,7 +99,8 @@ async function callOpenRouterTTS(params: {
 
       return { buffer, attempts: attempt };
     } catch (error) {
-      if (attempt < MAX_RETRIES && !(error instanceof Error && error.message.includes('OPENROUTER_API_KEY'))) {
+      if (error instanceof NonRetryableError) throw error;
+      if (attempt < MAX_RETRIES) {
         await sleep(RETRY_DELAY_MS);
         continue;
       }

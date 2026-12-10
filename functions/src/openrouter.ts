@@ -3,6 +3,8 @@ const MIN_AUDIO_BYTES = 5 * 1024;
 const MAX_RETRIES = 4;
 const RETRY_DELAY_MS = 3000;
 
+class NonRetryableError extends Error {}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export interface OpenRouterTTSInput {
@@ -85,7 +87,7 @@ export async function generateSpeechWithRetry(
           await sleep(RETRY_DELAY_MS);
           continue;
         }
-        throw new Error(translateErrorToThai(response.status, lastRaw));
+        throw new NonRetryableError(translateErrorToThai(response.status, lastRaw));
       }
 
       const arrayBuffer = await response.arrayBuffer();
@@ -101,6 +103,7 @@ export async function generateSpeechWithRetry(
 
       return { buffer, attempts: attempt };
     } catch (err) {
+      if (err instanceof NonRetryableError) throw err;
       if (attempt < MAX_RETRIES) {
         await sleep(RETRY_DELAY_MS);
         continue;
