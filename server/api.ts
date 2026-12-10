@@ -2,8 +2,7 @@ import express from 'express';
 import dotenv from 'dotenv';
 import firebaseConfigJson from '../firebase-applet-config.json' with { type: 'json' };
 import crypto from 'crypto';
-import { initializeApp, getApps, getApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
+import { verifyFirebaseIdToken } from './firebaseToken.js';
 import {
   buildOpenRouterSpeechBody,
   calculateGenerationCost,
@@ -33,13 +32,6 @@ const OPENROUTER_SPEECH_URL = 'https://openrouter.ai/api/v1/audio/speech';
 // firebase-applet-config.json (import ตรงๆ เพื่อให้ Vercel รวมไฟล์นี้ไปด้วย)
 const firebaseConfig: { projectId: string; firestoreDatabaseId?: string } = firebaseConfigJson;
 
-if (firebaseConfig.projectId && firebaseConfig.projectId !== 'remixed-project-id') {
-  if (!getApps().length) {
-    initializeApp({ projectId: firebaseConfig.projectId });
-  } else {
-    getApp();
-  }
-}
 
 // In-memory rate limit tracking for preview server (10 req/min/user)
 const userRateLimitBuckets = new Map<string, number[]>();
@@ -152,7 +144,7 @@ async function verifyBearerToken(authHeader?: string): Promise<
   }
 
   try {
-    const decoded = await getAuth().verifyIdToken(token);
+    const decoded = await verifyFirebaseIdToken(token, firebaseConfig.projectId);
     return {
       type: 'firebase',
       uid: decoded.uid,

@@ -22,7 +22,7 @@
 - ติดลิมิตตอบ HTTP 429 + `{ error, retryAfterSec }` + Header `Retry-After` หน้าเว็บนับถอยหลังแล้วเปิดปุ่มให้เองเมื่อครบเวลา
 
 ## 3. จุดแยกแยะระหว่าง Preview Server กับ Firebase Cloud Functions
-- **`server.ts`**: ใช้สำหรับรันแอปใน AI Studio Preview (Port 3000) และทำหน้าที่เป็น Proxy `/api/generate` ไปยัง OpenRouter โดยตรวจสอบ Firebase ID Token ด้วย `firebase-admin/auth`
+- **`server.ts`**: ใช้สำหรับรันแอปใน AI Studio Preview (Port 3000) และทำหน้าที่เป็น Proxy `/api/generate` ไปยัง OpenRouter โดยตรวจสอบ Firebase ID Token ด้วย `server/firebaseToken.ts` (ใช้ crypto ของ Node ไม่ใช้ firebase-admin เพราะ firebase-admin โหลดบน Vercel ไม่ได้) โค้ด API อยู่ที่ `server/api.ts` ใช้ร่วมกับ Vercel (`api/index.mjs` → `api/_app.mjs`)
 - **`functions/src/`**: โค้ด Cloud Functions v2 สำหรับ Deploy จริงบน Firebase (รองรับ API Key `Bearer sk_studio_...`, Upload ไฟล์เข้า Storage, หักโทเค็นแบบ Atomic Transaction และ Rate limit ใน Firestore)
 - หาก Deploy Cloud Functions แล้ว สามารถตั้ง `VITE_FUNCTIONS_BASE_URL` เพื่อชี้ Frontend ไปยัง Cloud Functions ได้ทันที
 

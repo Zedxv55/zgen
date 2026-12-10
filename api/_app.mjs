@@ -17,9 +17,59 @@ var firebase_applet_config_default = {
 };
 
 // server/api.ts
+import crypto2 from "crypto";
+
+// server/firebaseToken.ts
 import crypto from "crypto";
-import { initializeApp, getApps, getApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
+var JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+var keyCache = null;
+async function getPublicKeys(forceRefresh = false) {
+  if (!forceRefresh && keyCache && keyCache.expiresAt > Date.now()) return keyCache.keys;
+  const res = await fetch(JWKS_URL);
+  if (!res.ok) throw new Error(`\u0E42\u0E2B\u0E25\u0E14\u0E01\u0E38\u0E0D\u0E41\u0E08\u0E2A\u0E32\u0E18\u0E32\u0E23\u0E13\u0E30\u0E02\u0E2D\u0E07 Google \u0E44\u0E21\u0E48\u0E2A\u0E33\u0E40\u0E23\u0E47\u0E08 (HTTP ${res.status})`);
+  const body = await res.json();
+  const keys = /* @__PURE__ */ new Map();
+  for (const jwk of body.keys || []) {
+    keys.set(jwk.kid, crypto.createPublicKey({ key: jwk, format: "jwk" }));
+  }
+  const maxAge = Number(/max-age=(\d+)/.exec(res.headers.get("cache-control") || "")?.[1]) || 3600;
+  keyCache = { keys, expiresAt: Date.now() + maxAge * 1e3 };
+  return keys;
+}
+function decodePart(part) {
+  return JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+}
+async function verifyFirebaseIdToken(token, projectId) {
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("\u0E23\u0E39\u0E1B\u0E41\u0E1A\u0E1A token \u0E44\u0E21\u0E48\u0E16\u0E39\u0E01\u0E15\u0E49\u0E2D\u0E07");
+  const [headerB64, payloadB64, signatureB64] = parts;
+  const header = decodePart(headerB64);
+  if (header.alg !== "RS256" || !header.kid) throw new Error("token \u0E44\u0E21\u0E48\u0E44\u0E14\u0E49\u0E40\u0E0B\u0E47\u0E19\u0E14\u0E49\u0E27\u0E22 RS256");
+  let keys = await getPublicKeys();
+  let key = keys.get(header.kid);
+  if (!key) {
+    keys = await getPublicKeys(true);
+    key = keys.get(header.kid);
+  }
+  if (!key) throw new Error("\u0E44\u0E21\u0E48\u0E1E\u0E1A\u0E01\u0E38\u0E0D\u0E41\u0E08\u0E17\u0E35\u0E48\u0E43\u0E0A\u0E49\u0E40\u0E0B\u0E47\u0E19 token");
+  const valid = crypto.verify(
+    "RSA-SHA256",
+    Buffer.from(`${headerB64}.${payloadB64}`),
+    key,
+    Buffer.from(signatureB64, "base64url")
+  );
+  if (!valid) throw new Error("\u0E25\u0E32\u0E22\u0E40\u0E0B\u0E47\u0E19 token \u0E44\u0E21\u0E48\u0E16\u0E39\u0E01\u0E15\u0E49\u0E2D\u0E07");
+  const p = decodePart(payloadB64);
+  const now = Math.floor(Date.now() / 1e3);
+  const skew = 60;
+  if (p.aud !== projectId) throw new Error("token \u0E44\u0E21\u0E48\u0E44\u0E14\u0E49\u0E2D\u0E2D\u0E01\u0E43\u0E2B\u0E49\u0E42\u0E1B\u0E23\u0E40\u0E08\u0E01\u0E15\u0E4C\u0E19\u0E35\u0E49");
+  if (p.iss !== `https://securetoken.google.com/${projectId}`) throw new Error("\u0E1C\u0E39\u0E49\u0E2D\u0E2D\u0E01 token \u0E44\u0E21\u0E48\u0E16\u0E39\u0E01\u0E15\u0E49\u0E2D\u0E07");
+  if (!p.sub || p.sub.length > 128) throw new Error("token \u0E44\u0E21\u0E48\u0E21\u0E35\u0E23\u0E2B\u0E31\u0E2A\u0E1C\u0E39\u0E49\u0E43\u0E0A\u0E49");
+  if (!p.exp || p.exp + skew < now) throw new Error("token \u0E2B\u0E21\u0E14\u0E2D\u0E32\u0E22\u0E38\u0E41\u0E25\u0E49\u0E27");
+  if (!p.iat || p.iat - skew > now) throw new Error("\u0E40\u0E27\u0E25\u0E32\u0E2D\u0E2D\u0E01 token \u0E44\u0E21\u0E48\u0E16\u0E39\u0E01\u0E15\u0E49\u0E2D\u0E07");
+  if (p.auth_time && p.auth_time - skew > now) throw new Error("\u0E40\u0E27\u0E25\u0E32\u0E25\u0E47\u0E2D\u0E01\u0E2D\u0E34\u0E19\u0E44\u0E21\u0E48\u0E16\u0E39\u0E01\u0E15\u0E49\u0E2D\u0E07");
+  return { uid: p.sub, email: p.email || "", email_verified: Boolean(p.email_verified) };
+}
 
 // src/utils/studioLogic.ts
 var ADMIN_EMAILS = ["zbcd1053@gmail.com", "zeetosit@gmail.com"];
@@ -278,13 +328,6 @@ function checkSlidingWindowRateLimit(timestamps, nowMs, limit = RATE_LIMIT_PER_M
 dotenv.config();
 var OPENROUTER_SPEECH_URL = "https://openrouter.ai/api/v1/audio/speech";
 var firebaseConfig = firebase_applet_config_default;
-if (firebaseConfig.projectId && firebaseConfig.projectId !== "remixed-project-id") {
-  if (!getApps().length) {
-    initializeApp({ projectId: firebaseConfig.projectId });
-  } else {
-    getApp();
-  }
-}
 var userRateLimitBuckets = /* @__PURE__ */ new Map();
 var globalRateLimitBucket = [];
 var NonRetryableError = class extends Error {
@@ -363,11 +406,11 @@ async function verifyBearerToken(authHeader) {
   const token = authHeader.slice(7).trim();
   if (!token) return null;
   if (token.startsWith("sk_studio_")) {
-    const keyHash = crypto.createHash("sha256").update(token).digest("hex");
+    const keyHash = crypto2.createHash("sha256").update(token).digest("hex");
     return { type: "apiKey", keyHash, rawKey: token };
   }
   try {
-    const decoded = await getAuth().verifyIdToken(token);
+    const decoded = await verifyFirebaseIdToken(token, firebaseConfig.projectId);
     return {
       type: "firebase",
       uid: decoded.uid,
