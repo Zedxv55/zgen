@@ -34,6 +34,7 @@ interface LibraryVoice {
   nativeVoiceId?: string;
   builtin: boolean;
   featured?: boolean;
+  badge?: string;
 }
 
 interface VoicePrefs {
@@ -700,7 +701,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                                     )}
                                     {v.name}
                                     {v.featured ? (
-                                      <span className="text-amber-400/80 font-normal">· เสียงหลัก</span>
+                                      <span className="text-amber-400/80 font-normal">· {v.badge || 'เสียงพิเศษ'}</span>
                                     ) : (
                                       v.builtin && <span className="text-zinc-500 font-normal">· เสียงเริ่มต้น</span>
                                     )}

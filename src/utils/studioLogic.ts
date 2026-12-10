@@ -85,8 +85,10 @@ export interface BuiltinVoice {
   referenceText: string;
   /** ถ้าโมเดลมีเสียงชื่อนี้ในตัว (เช่น HeyGen) จะใช้เสียงนั้นตรงๆ แทนการโคลน (ว่าง = โคลนจากไฟล์เสมอ) */
   nativeVoiceId: string;
-  /** เสียงหลักของ zgen: แสดงมงกุฎ อยู่บนสุด และถูกเลือกไว้ตั้งแต่แรก */
+  /** เสียงพิเศษของ zgen: แสดงมงกุฎและอยู่บนสุด (ตัวแรกในรายการถูกเลือกไว้ตั้งแต่แรก) */
   featured?: boolean;
+  /** ป้ายข้างชื่อ เช่น "เสียงหลัก" */
+  badge?: string;
 }
 
 /**
@@ -103,8 +105,21 @@ export const BUILTIN_VOICES: BuiltinVoice[] = [
     description: 'เสียงหลักของ zgen',
     nativeVoiceId: '',
     featured: true,
+    badge: 'เสียงหลัก',
     audioUrl: `/voices/liam-ref.mp3?v=${VOICE_FILES_VERSION}`,
     previewUrl: `/voices/liam.mp3?v=${VOICE_FILES_VERSION}`,
+    referenceText: '',
+  },
+  // เสียงเล่าเรื่อง: เสียงของเจ้าของเว็บอีกชุด (atlas-ref.mp3 = ต้นแบบ, atlas.mp3 = เสียงตัวอย่าง)
+  {
+    id: 'builtin-atlas',
+    name: 'Atlas',
+    description: 'เหมาะกับการเล่าเรื่อง',
+    nativeVoiceId: '',
+    featured: true,
+    badge: 'เสียงเล่าเรื่อง',
+    audioUrl: `/voices/atlas-ref.mp3?v=${VOICE_FILES_VERSION}`,
+    previewUrl: `/voices/atlas.mp3?v=${VOICE_FILES_VERSION}`,
     referenceText: '',
   },
   ...[
