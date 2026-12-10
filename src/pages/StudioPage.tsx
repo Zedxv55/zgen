@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, Lock, Save, Trash2, Upload, Volume2 } from 'lucide-react';
+import { Check, Crown, Loader2, Lock, Save, Trash2, Upload, Volume2 } from 'lucide-react';
 import { AudioPlayer } from '../components/AudioPlayer';
 import { VoiceRecorder } from '../components/VoiceRecorder';
 import {
@@ -31,6 +31,7 @@ interface LibraryVoice {
   referenceText: string;
   nativeVoiceId?: string;
   builtin: boolean;
+  featured?: boolean;
 }
 
 interface VoicePrefs {
@@ -690,9 +691,16 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                                 className="w-full flex items-start justify-between gap-2 text-left cursor-pointer"
                               >
                                 <span className="min-w-0">
-                                  <span className={`block text-xs font-medium ${isSelected ? 'text-amber-200' : 'text-zinc-200'}`}>
+                                  <span className={`flex items-center gap-1.5 text-xs font-medium ${isSelected ? 'text-amber-200' : 'text-zinc-200'}`}>
+                                    {v.featured && (
+                                      <Crown className="w-3.5 h-3.5 text-amber-400 fill-amber-400/30" aria-label="เสียงหลัก" />
+                                    )}
                                     {v.name}
-                                    {v.builtin && <span className="ml-1.5 text-zinc-500 font-normal">· เสียงเริ่มต้น</span>}
+                                    {v.featured ? (
+                                      <span className="text-amber-400/80 font-normal">· เสียงหลัก</span>
+                                    ) : (
+                                      v.builtin && <span className="text-zinc-500 font-normal">· เสียงเริ่มต้น</span>
+                                    )}
                                   </span>
                                   {v.description && (
                                     <span className="block text-xs text-zinc-500 mt-0.5">{v.description}</span>

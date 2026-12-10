@@ -240,18 +240,18 @@ app.post('/api/generate', authenticateRequest, async (req: AuthenticatedRequest,
   const builtin =
     typeof sharedVoiceId === 'string' ? BUILTIN_VOICES.find((b) => b.id === sharedVoiceId) : undefined;
   if (builtin && !resolvedRefBase64) {
-    if ((modelDoc.voices || []).some((v) => v.voiceId === builtin.nativeVoiceId)) {
+    if (builtin.nativeVoiceId && (modelDoc.voices || []).some((v) => v.voiceId === builtin.nativeVoiceId)) {
       resolvedVoice = builtin.nativeVoiceId;
     } else {
       const origin = `${req.protocol}://${req.get('host')}`;
-      const fileRes = await fetch(`${origin}/voices/${builtin.nativeVoiceId}.mp3`);
+      const fileRes = await fetch(`${origin}/voices/${builtin.file || builtin.nativeVoiceId}.mp3`);
       if (!fileRes.ok) {
         res.status(502).json({ error: 'โหลดไฟล์เสียงเริ่มต้นไม่สำเร็จ' });
         return;
       }
       const bytes = Buffer.from(await fileRes.arrayBuffer());
       resolvedRefBase64 = `data:audio/mpeg;base64,${bytes.toString('base64')}`;
-      resolvedRefText = resolvedRefText || BUILTIN_VOICE_SCRIPT;
+      resolvedRefText = resolvedRefText || (builtin.referenceText ?? BUILTIN_VOICE_SCRIPT);
     }
   }
 

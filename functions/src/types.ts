@@ -39,7 +39,8 @@ export const BUILTIN_VOICE_SCRIPT =
   'ยินดีต้อนรับสู่ zgen วันนี้เราจะพาไปฟังเรื่องราวที่น่าสนใจ ทั้งวิทยาศาสตร์ ประวัติศาสตร์ ' +
   'และเรื่องใกล้ตัวในชีวิตประจำวัน ลองฟังให้จบ แล้วคุณจะพบว่าโลกใบนี้ยังมีเรื่องน่าทึ่งรออยู่อีกมากมาย';
 
-export const BUILTIN_VOICES = [
+export const BUILTIN_VOICES: Array<{ id: string; name: string; description: string; nativeVoiceId: string; file?: string; referenceText?: string }> = [
+  { id: 'builtin-liam', name: 'Liam', description: 'เสียงหลักของ zgen', nativeVoiceId: '', file: 'liam', referenceText: '' },
   { id: 'builtin-sabrina', name: 'Sabrina', description: 'โทนสูง', nativeVoiceId: 'sabrina' },
   { id: 'builtin-cecily', name: 'Cecily', description: 'โทนกลาง', nativeVoiceId: 'cecily' },
   { id: 'builtin-nadine', name: 'Nadine', description: 'โทนกลาง', nativeVoiceId: 'nadine' },

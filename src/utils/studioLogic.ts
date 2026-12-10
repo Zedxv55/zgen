@@ -66,8 +66,10 @@ export interface BuiltinVoice {
   description: string;
   audioUrl: string;
   referenceText: string;
-  /** ถ้าโมเดลมีเสียงชื่อนี้ในตัว (เช่น HeyGen) จะใช้เสียงนั้นตรงๆ แทนการโคลน */
+  /** ถ้าโมเดลมีเสียงชื่อนี้ในตัว (เช่น HeyGen) จะใช้เสียงนั้นตรงๆ แทนการโคลน (ว่าง = โคลนจากไฟล์เสมอ) */
   nativeVoiceId: string;
+  /** เสียงหลักของ zgen: แสดงมงกุฎ อยู่บนสุด และถูกเลือกไว้ตั้งแต่แรก */
+  featured?: boolean;
 }
 
 /**
@@ -76,13 +78,25 @@ export interface BuiltinVoice {
  * คำอธิบายโทนเสียงวัดจากระดับเสียง (pitch) ของไฟล์
  */
 export const BUILTIN_VOICES: BuiltinVoice[] = [
+  // เสียงหลัก: เสียงของเจ้าของเว็บ (ไฟล์ public/voices/liam.mp3 ไม่มีคำถอดเสียง)
+  {
+    id: 'builtin-liam',
+    name: 'Liam',
+    description: 'เสียงหลักของ zgen',
+    nativeVoiceId: '',
+    featured: true,
+    audioUrl: '/voices/liam.mp3',
+    referenceText: '',
+  },
+  ...[
   { id: 'builtin-sabrina', name: 'Sabrina', description: 'โทนสูง', nativeVoiceId: 'sabrina' },
   { id: 'builtin-cecily', name: 'Cecily', description: 'โทนกลาง', nativeVoiceId: 'cecily' },
   { id: 'builtin-nadine', name: 'Nadine', description: 'โทนกลาง', nativeVoiceId: 'nadine' },
   { id: 'builtin-bram', name: 'Bram', description: 'โทนทุ้ม', nativeVoiceId: 'bram' },
   { id: 'builtin-hugh', name: 'Hugh', description: 'โทนทุ้มต่ำ', nativeVoiceId: 'hugh' },
   { id: 'builtin-lucian', name: 'Lucian', description: 'โทนทุ้มลึก', nativeVoiceId: 'lucian' },
-].map((v) => ({ ...v, audioUrl: `/voices/${v.nativeVoiceId}.mp3`, referenceText: BUILTIN_VOICE_SCRIPT }));
+].map((v) => ({ ...v, audioUrl: `/voices/${v.nativeVoiceId}.mp3`, referenceText: BUILTIN_VOICE_SCRIPT })),
+];
 
 /** โมเดลที่พูดภาษาไทยได้เฉพาะเมื่อมีเสียงต้นแบบ (ไม่ได้เลือกเสียง = ส่งเสียงว่างกลับมา) */
 export function modelNeedsReference(openrouterModelId: string | undefined): boolean {
