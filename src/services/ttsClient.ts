@@ -59,6 +59,20 @@ export async function requestSpeechGeneration(
     }),
   });
 
+  // ถ้าได้หน้าเว็บ (HTML) กลับมาแทน JSON แปลว่าไม่ได้คุยกับเซิร์ฟเวอร์ API ของเรา
+  // เช่น VITE_FUNCTIONS_BASE_URL ชี้ผิดที่ หรือเซิร์ฟเวอร์ server.ts ไม่ได้รันอยู่
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    const target = BASE_URL || window.location.origin;
+    throw new Error(
+      `เรียก API สร้างเสียงไม่สำเร็จ: ${target}/api/generate ส่งหน้าเว็บกลับมาแทนข้อมูล ` +
+        `(HTTP ${response.status}${response.redirected ? ', ถูก redirect' : ''}). ` +
+        (BASE_URL
+          ? 'ค่า VITE_FUNCTIONS_BASE_URL น่าจะผิด ให้ลบค่านี้ทิ้ง (เว้นว่าง) แล้วรันใหม่'
+          : 'เซิร์ฟเวอร์ API (server.ts) อาจไม่ได้รันอยู่ ลองรีสตาร์ตแอป')
+    );
+  }
+
   const data = await response.json().catch(() => ({}));
 
   if (response.status === 429) {
