@@ -27,6 +27,68 @@ export const EMOTION_TAGS = [
   { tag: '[sigh]', label: 'ถอนหายใจ' },
 ] as const;
 
+/** เสียงสำเร็จรูป 24 เสียงของ HeyGen Voice (ใช้ผ่านพารามิเตอร์ voice) */
+export const HEYGEN_VOICES = [
+  { voiceId: 'nadine', label: 'Nadine' },
+  { voiceId: 'tabitha', label: 'Tabitha' },
+  { voiceId: 'bram', label: 'Bram' },
+  { voiceId: 'gareth', label: 'Gareth' },
+  { voiceId: 'noelle', label: 'Noelle' },
+  { voiceId: 'meredith', label: 'Meredith' },
+  { voiceId: 'sabrina', label: 'Sabrina' },
+  { voiceId: 'lucian', label: 'Lucian' },
+  { voiceId: 'weston', label: 'Weston' },
+  { voiceId: 'vincent', label: 'Vincent' },
+  { voiceId: 'soren', label: 'Soren' },
+  { voiceId: 'elowen', label: 'Elowen' },
+  { voiceId: 'jocelyn', label: 'Jocelyn' },
+  { voiceId: 'marielle', label: 'Marielle' },
+  { voiceId: 'corinne', label: 'Corinne' },
+  { voiceId: 'kieran', label: 'Kieran' },
+  { voiceId: 'hugh', label: 'Hugh' },
+  { voiceId: 'ewan', label: 'Ewan' },
+  { voiceId: 'jonah', label: 'Jonah' },
+  { voiceId: 'iona', label: 'Iona' },
+  { voiceId: 'cecily', label: 'Cecily' },
+  { voiceId: 'simon', label: 'Simon' },
+  { voiceId: 'felicity', label: 'Felicity' },
+  { voiceId: 'rory', label: 'Rory' },
+];
+
+/** ข้อความที่พูดในไฟล์เสียงเริ่มต้น (ใช้เป็นคำถอดเสียงตอนโคลน) */
+export const BUILTIN_VOICE_SCRIPT =
+  'ยินดีต้อนรับสู่ zgen วันนี้เราจะพาไปฟังเรื่องราวที่น่าสนใจ ทั้งวิทยาศาสตร์ ประวัติศาสตร์ ' +
+  'และเรื่องใกล้ตัวในชีวิตประจำวัน ลองฟังให้จบ แล้วคุณจะพบว่าโลกใบนี้ยังมีเรื่องน่าทึ่งรออยู่อีกมากมาย';
+
+export interface BuiltinVoice {
+  id: string;
+  name: string;
+  description: string;
+  audioUrl: string;
+  referenceText: string;
+  /** ถ้าโมเดลมีเสียงชื่อนี้ในตัว (เช่น HeyGen) จะใช้เสียงนั้นตรงๆ แทนการโคลน */
+  nativeVoiceId: string;
+}
+
+/**
+ * เสียงเริ่มต้นของ zgen (ไฟล์อยู่ใน public/voices/ สร้างจาก HeyGen Voice)
+ * ใช้ได้ทุกโมเดล: HeyGen ใช้เสียงในตัว ส่วน Fish Audio โคลนจากไฟล์ จึงได้น้ำเสียงเดิมทุกครั้ง
+ * คำอธิบายโทนเสียงวัดจากระดับเสียง (pitch) ของไฟล์
+ */
+export const BUILTIN_VOICES: BuiltinVoice[] = [
+  { id: 'builtin-sabrina', name: 'Sabrina', description: 'โทนสูง', nativeVoiceId: 'sabrina' },
+  { id: 'builtin-cecily', name: 'Cecily', description: 'โทนกลาง', nativeVoiceId: 'cecily' },
+  { id: 'builtin-nadine', name: 'Nadine', description: 'โทนกลาง', nativeVoiceId: 'nadine' },
+  { id: 'builtin-bram', name: 'Bram', description: 'โทนทุ้ม', nativeVoiceId: 'bram' },
+  { id: 'builtin-hugh', name: 'Hugh', description: 'โทนทุ้มต่ำ', nativeVoiceId: 'hugh' },
+  { id: 'builtin-lucian', name: 'Lucian', description: 'โทนทุ้มลึก', nativeVoiceId: 'lucian' },
+].map((v) => ({ ...v, audioUrl: `/voices/${v.nativeVoiceId}.mp3`, referenceText: BUILTIN_VOICE_SCRIPT }));
+
+/** โมเดลที่พูดภาษาไทยได้เฉพาะเมื่อมีเสียงต้นแบบ (ไม่ได้เลือกเสียง = ส่งเสียงว่างกลับมา) */
+export function modelNeedsReference(openrouterModelId: string | undefined): boolean {
+  return /s2\.1-pro-free/i.test(openrouterModelId || '');
+}
+
 export const DEFAULT_MODELS: Omit<TTSModel, 'updatedAt'>[] = [
   {
     id: 'fish-audio-s3-pro',
@@ -48,11 +110,11 @@ export const DEFAULT_MODELS: Omit<TTSModel, 'updatedAt'>[] = [
     enabled: true,
     isDefault: false,
     supportsCloning: true,
-    voices: [],
+    voices: HEYGEN_VOICES,
     maxChars: 2000,
     costPerChar: 0,
     order: 2,
-    note: 'ตอบสนองรวดเร็ว เหมาะกับบทพูดและคอนเทนต์สั้น',
+    note: 'เร็ว มีเสียงในตัว 24 เสียง ได้ไฟล์ WAV',
   },
   {
     id: 'fish-audio-s2-1-pro',
@@ -65,7 +127,7 @@ export const DEFAULT_MODELS: Omit<TTSModel, 'updatedAt'>[] = [
     maxChars: 2000,
     costPerChar: 0,
     order: 3,
-    note: 'รองรับการใส่อารมณ์และโคลนเสียงธรรมชาติ',
+    note: 'ภาษาไทยต้องเลือกเสียงจากคลัง (ระบบเลือกเสียงแรกให้อัตโนมัติ)',
   },
 ];
 
@@ -107,7 +169,7 @@ export function canAffordGeneration(params: {
 export interface OpenRouterSpeechBody {
   model: string;
   input: string;
-  response_format: 'mp3';
+  response_format: 'mp3' | 'pcm';
   voice?: string;
   input_references?: Array<
     | { type: 'input_audio'; input_audio: { data: string } }
@@ -121,11 +183,12 @@ export function buildOpenRouterSpeechBody(params: {
   voice?: string;
   referenceAudioDataUrl?: string;
   referenceText?: string;
+  responseFormat?: 'mp3' | 'pcm';
 }): OpenRouterSpeechBody {
   const body: OpenRouterSpeechBody = {
     model: params.openrouterModelId,
     input: params.text,
-    response_format: 'mp3',
+    response_format: params.responseFormat || 'mp3',
   };
 
   if (params.referenceAudioDataUrl && params.referenceAudioDataUrl.trim().length > 0) {
@@ -150,6 +213,49 @@ export function buildOpenRouterSpeechBody(params: {
   return body;
 }
 
+/**
+ * บางโมเดล (เช่น HeyGen) ส่งได้แค่ PCM ดิบ: ถ้า OpenRouter ตอบ 400 ว่าไม่รองรับ mp3
+ * ให้ส่งใหม่เป็น pcm แล้วค่อยห่อเป็น WAV
+ */
+export function needsPcmFallback(status: number, errorText: string): boolean {
+  return status === 400 && /response_format/i.test(errorText) && /pcm/i.test(errorText);
+}
+
+/** อ่าน rate/channels จาก Content-Type เช่น "audio/pcm;rate=44100;channels=1" */
+export function parsePcmContentType(contentType: string | null | undefined): { rate: number; channels: number } {
+  const ct = contentType || '';
+  const rate = Number(/rate=(\d+)/i.exec(ct)?.[1]) || 44100;
+  const channels = Number(/channels=(\d+)/i.exec(ct)?.[1]) || 1;
+  return { rate, channels };
+}
+
+/** ห่อ PCM 16-bit little-endian ให้เป็นไฟล์ WAV ที่เล่นได้ทุกเบราว์เซอร์ */
+export function pcmToWav(pcm: Uint8Array, rate: number, channels: number): Uint8Array {
+  const header = new ArrayBuffer(44);
+  const v = new DataView(header);
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) v.setUint8(offset + i, str.charCodeAt(i));
+  };
+  const byteRate = rate * channels * 2;
+  writeStr(0, 'RIFF');
+  v.setUint32(4, 36 + pcm.byteLength, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, channels, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, byteRate, true);
+  v.setUint16(32, channels * 2, true);
+  v.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  v.setUint32(40, pcm.byteLength, true);
+  const out = new Uint8Array(44 + pcm.byteLength);
+  out.set(new Uint8Array(header), 0);
+  out.set(pcm, 44);
+  return out;
+}
+
 export function shouldRetryOpenRouterResponse(status: number, byteLength: number): boolean {
   if (status >= 500 && status <= 599) return true;
   if (status >= 200 && status < 300 && byteLength < MIN_AUDIO_BYTES) return true;
@@ -170,7 +276,7 @@ export function translateOpenRouterErrorToThai(status: number, rawMessage?: stri
     return 'เซิร์ฟเวอร์โมเดลเสียงขัดข้องชั่วคราว (5xx) ระบบลองใหม่ให้อัตโนมัติแล้วแต่ยังไม่สำเร็จ กรุณาลองอีกครั้งภายหลัง';
   }
   if (status === 200) {
-    return 'โมเดลเสียงส่งไฟล์เสียงที่ว่างเปล่าหรือไม่สมบูรณ์กลับมา กรุณาลองใหม่อีกครั้งหรือลองเปลี่ยนโมเดล';
+    return 'โมเดลส่งเสียงว่างกลับมา: ถ้าใช้ภาษาไทยกับ Fish Audio S2.1 Pro (ฟรี) ต้องเลือกเสียงจากคลังหรือเสียงของฉันก่อน หรือลองเปลี่ยนโมเดล';
   }
   return `เกิดข้อผิดพลาดในการสร้างเสียง (รหัส ${status})${rawMessage ? `: ${rawMessage}` : ''}`;
 }

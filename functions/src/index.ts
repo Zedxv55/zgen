@@ -9,7 +9,7 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import { generateSpeechWithRetry } from './openrouter';
 import { enforceRateLimit } from './rateLimit';
-import { isAdminEmail, TTSModelDoc, UserDoc } from './types';
+import { BUILTIN_VOICE_SCRIPT, BUILTIN_VOICES, isAdminEmail, TTSModelDoc, UserDoc } from './types';
 
 const OPENROUTER_API_KEY = defineSecret('OPENROUTER_API_KEY');
 
@@ -113,7 +113,8 @@ app.get('/api/voices', authenticateRequest, async (_req: AuthenticatedRequest, r
     .map((d) => d.data())
     .sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0))
     .map((v) => ({ id: v.id, name: v.name, description: v.description, durationSec: v.durationSec }));
-  res.json({ voices });
+  const builtins = BUILTIN_VOICES.map((v) => ({ id: v.id, name: v.name, description: v.description }));
+  res.json({ voices: [...builtins, ...voices] });
 });
 
 // GET /api/me — Authenticated user profile and token balance
@@ -234,8 +235,28 @@ app.post('/api/generate', authenticateRequest, async (req: AuthenticatedRequest,
     resolvedRefBase64 = `data:${mime};base64,${fileBytes.toString('base64')}`;
   }
 
+  // เสียงเริ่มต้นของ zgen: ถ้าโมเดลมีเสียงนี้ในตัว (HeyGen) ใช้ตรงๆ ไม่งั้นโคลนจากไฟล์บน Hosting
+  let resolvedVoice = typeof voice === 'string' ? voice : undefined;
+  const builtin =
+    typeof sharedVoiceId === 'string' ? BUILTIN_VOICES.find((b) => b.id === sharedVoiceId) : undefined;
+  if (builtin && !resolvedRefBase64) {
+    if ((modelDoc.voices || []).some((v) => v.voiceId === builtin.nativeVoiceId)) {
+      resolvedVoice = builtin.nativeVoiceId;
+    } else {
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const fileRes = await fetch(`${origin}/voices/${builtin.nativeVoiceId}.mp3`);
+      if (!fileRes.ok) {
+        res.status(502).json({ error: 'โหลดไฟล์เสียงเริ่มต้นไม่สำเร็จ' });
+        return;
+      }
+      const bytes = Buffer.from(await fileRes.arrayBuffer());
+      resolvedRefBase64 = `data:audio/mpeg;base64,${bytes.toString('base64')}`;
+      resolvedRefText = resolvedRefText || BUILTIN_VOICE_SCRIPT;
+    }
+  }
+
   // เสียงจากคลังกลาง (แอดมินเพิ่มไว้ ทุกคนใช้ได้)
-  if (sharedVoiceId && typeof sharedVoiceId === 'string' && !resolvedRefBase64) {
+  if (sharedVoiceId && typeof sharedVoiceId === 'string' && !builtin && !resolvedRefBase64) {
     const svSnap = await db.collection('sharedVoices').doc(sharedVoiceId).get();
     if (!svSnap.exists || svSnap.data()?.enabled !== true) {
       res.status(404).json({ error: 'ไม่พบเสียงในคลังที่ระบุ ดูรายการได้ที่ GET /api/voices' });
@@ -262,25 +283,26 @@ app.post('/api/generate', authenticateRequest, async (req: AuthenticatedRequest,
   }
 
   const genId = `gen_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-  const storagePath = `generations/${u.uid}/${genId}.mp3`;
+  let storagePath = `generations/${u.uid}/${genId}.mp3`;
   const startedAt = Date.now();
 
   try {
-    const { buffer } = await generateSpeechWithRetry({
+    const { buffer, mimeType } = await generateSpeechWithRetry({
       apiKey: OPENROUTER_API_KEY.value(),
       openrouterModelId: modelDoc.openrouterModelId,
       text: trimmedText,
-      voice: typeof voice === 'string' ? voice : undefined,
+      voice: resolvedVoice,
       referenceAudioBase64: resolvedRefBase64 || undefined,
       referenceText: resolvedRefText || undefined,
     });
 
+    if (mimeType === 'audio/wav') storagePath = storagePath.replace(/\.mp3$/, '.wav');
     const bucket = getStorage().bucket();
     const file = bucket.file(storagePath);
     const downloadToken = crypto.randomUUID();
     await file.save(buffer, {
       metadata: {
-        contentType: 'audio/mpeg',
+        contentType: mimeType,
         metadata: { firebaseStorageDownloadTokens: downloadToken },
       },
     });
@@ -328,6 +350,7 @@ app.post('/api/generate', authenticateRequest, async (req: AuthenticatedRequest,
       audioUrl,
       chars,
       cost,
+      mimeType,
       ...(returnBase64 ? { audioBase64: buffer.toString('base64') } : {}),
     });
   } catch (err) {
@@ -368,14 +391,14 @@ app.post('/api/admin/test-model', authenticateRequest, async (req: Authenticated
     : 'สวัสดีครับ นี่คือการทดสอบเสียงจากzgen';
 
   try {
-    const { buffer } = await generateSpeechWithRetry({
+    const { buffer, mimeType } = await generateSpeechWithRetry({
       apiKey: OPENROUTER_API_KEY.value(),
       openrouterModelId: String(openrouterModelId),
       text: sampleText,
     });
     res.json({
       audioBase64: buffer.toString('base64'),
-      mimeType: 'audio/mpeg',
+      mimeType,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'ทดสอบโมเดลไม่สำเร็จ';

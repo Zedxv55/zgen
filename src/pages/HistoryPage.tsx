@@ -171,7 +171,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user }) => {
               {item.status === 'success' && item.audioUrl ? (
                 <AudioPlayer
                   src={item.audioUrl}
-                  downloadFilename={`${item.id}.mp3`}
+                  downloadFilename={`${item.id}.${item.storagePath?.endsWith('.wav') ? 'wav' : 'mp3'}`}
                   compact
                 />
               ) : item.status === 'error' && item.error ? (

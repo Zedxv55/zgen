@@ -16,11 +16,39 @@ export interface OpenRouterTTSInput {
   referenceText?: string;
 }
 
-export function buildSpeechPayload(input: OpenRouterTTSInput) {
+// จำว่าโมเดลไหนส่งได้แค่ PCM (เช่น HeyGen)
+const pcmOnlyModels = new Set<string>();
+
+function needsPcmFallback(status: number, errorText: string): boolean {
+  return status === 400 && /response_format/i.test(errorText) && /pcm/i.test(errorText);
+}
+
+/** ห่อ PCM 16-bit ให้เป็น WAV (rate/channels อ่านจาก Content-Type) */
+function pcmToWav(pcm: Buffer, contentType: string): Buffer {
+  const rate = Number(/rate=(\d+)/i.exec(contentType)?.[1]) || 44100;
+  const channels = Number(/channels=(\d+)/i.exec(contentType)?.[1]) || 1;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * channels * 2, 28);
+  header.writeUInt16LE(channels * 2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+export function buildSpeechPayload(input: OpenRouterTTSInput, responseFormat: 'mp3' | 'pcm' = 'mp3') {
   const payload: Record<string, unknown> = {
     model: input.openrouterModelId,
     input: input.text,
-    response_format: 'mp3',
+    response_format: responseFormat,
   };
 
   if (input.referenceAudioBase64 && input.referenceAudioBase64.trim().length > 0) {
@@ -56,15 +84,16 @@ export function translateErrorToThai(status: number, raw?: string): string {
     return 'เซิร์ฟเวอร์โมเดลเสียงขัดข้องชั่วคราว (5xx) ระบบลองใหม่อัตโนมัติครบ 4 ครั้งแล้วแต่ยังไม่สำเร็จ กรุณาลองอีกครั้งภายหลัง';
   }
   if (status === 200) {
-    return 'โมเดลเสียงส่งไฟล์เสียงว่างเปล่าหรือเล็กกว่า 5KB กลับมา กรุณาลองใหม่หรือเปลี่ยนโมเดล';
+    return 'โมเดลส่งเสียงว่างกลับมา: ถ้าใช้ภาษาไทยกับ Fish Audio S2.1 Pro (ฟรี) ต้องเลือกเสียงจากคลังหรือเสียงของฉันก่อน หรือลองเปลี่ยนโมเดล';
   }
   return `เกิดข้อผิดพลาดในการสร้างเสียง (รหัส ${status})`;
 }
 
 export async function generateSpeechWithRetry(
   input: OpenRouterTTSInput
-): Promise<{ buffer: Buffer; attempts: number }> {
-  const payload = buildSpeechPayload(input);
+): Promise<{ buffer: Buffer; attempts: number; mimeType: string }> {
+  let responseFormat: 'mp3' | 'pcm' = pcmOnlyModels.has(input.openrouterModelId) ? 'pcm' : 'mp3';
+  let payload = buildSpeechPayload(input, responseFormat);
   let lastStatus = 500;
   let lastRaw = '';
 
@@ -83,6 +112,13 @@ export async function generateSpeechWithRetry(
 
       if (!response.ok) {
         lastRaw = await response.text().catch(() => '');
+        if (responseFormat === 'mp3' && needsPcmFallback(response.status, lastRaw)) {
+          pcmOnlyModels.add(input.openrouterModelId);
+          responseFormat = 'pcm';
+          payload = buildSpeechPayload(input, responseFormat);
+          attempt--;
+          continue;
+        }
         if (response.status >= 500 && attempt < MAX_RETRIES) {
           await sleep(RETRY_DELAY_MS);
           continue;
@@ -101,7 +137,11 @@ export async function generateSpeechWithRetry(
         throw new Error(translateErrorToThai(200));
       }
 
-      return { buffer, attempts: attempt };
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('pcm') || responseFormat === 'pcm') {
+        return { buffer: pcmToWav(buffer, contentType), attempts: attempt, mimeType: 'audio/wav' };
+      }
+      return { buffer, attempts: attempt, mimeType: 'audio/mpeg' };
     } catch (err) {
       if (err instanceof NonRetryableError) throw err;
       if (attempt < MAX_RETRIES) {

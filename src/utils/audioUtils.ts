@@ -130,12 +130,17 @@ export async function prepareReferenceAudio(file: Blob): Promise<{
   };
 }
 
-export function base64ToMp3Blob(base64: string): Blob {
+export function base64ToMp3Blob(base64: string, mimeType = 'audio/mpeg'): Blob {
   const binary = atob(base64);
   const len = binary.length;
   const bytes = new Uint8Array(len);
   for (let i = 0; i < len; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return new Blob([bytes], { type: 'audio/mpeg' });
+  return new Blob([bytes], { type: mimeType });
+}
+
+/** นามสกุลไฟล์ตามชนิดเสียง (HeyGen ได้ WAV, โมเดลอื่นได้ MP3) */
+export function audioExtension(mimeType: string | undefined): 'wav' | 'mp3' {
+  return mimeType && mimeType.includes('wav') ? 'wav' : 'mp3';
 }

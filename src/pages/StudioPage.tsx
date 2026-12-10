@@ -11,14 +11,44 @@ import {
 } from '../services/firestoreService';
 import { RateLimitError, requestSpeechGeneration } from '../services/ttsClient';
 import type { SharedVoice, TTSModel, UserProfile, VoiceProfile } from '../types/studio';
-import { blobToDataUrl, prepareReferenceAudio } from '../utils/audioUtils';
+import { audioExtension, blobToDataUrl, prepareReferenceAudio } from '../utils/audioUtils';
 import {
   canAffordGeneration,
   countChars,
+  BUILTIN_VOICES,
   EMOTION_TAGS,
   isAdminEmail,
+  modelNeedsReference,
   RATE_LIMIT_PER_MIN,
 } from '../utils/studioLogic';
+
+/** เสียงในคลังที่แสดงให้เลือก: เสียงเริ่มต้นของ zgen + เสียงที่แอดมินเพิ่ม */
+interface LibraryVoice {
+  id: string;
+  name: string;
+  description: string;
+  audioUrl: string;
+  referenceText: string;
+  nativeVoiceId?: string;
+  builtin: boolean;
+}
+
+interface VoicePrefs {
+  modelId?: string;
+  voice?: string;
+  libraryId?: string;
+}
+
+const prefsKey = (uid: string) => `zgen:voicePrefs:${uid}`;
+
+function loadVoicePrefs(uid: string): VoicePrefs | null {
+  try {
+    const raw = localStorage.getItem(prefsKey(uid));
+    return raw ? (JSON.parse(raw) as VoicePrefs) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** ประโยคให้ผู้ใช้อ่านตอนอัดเสียงตัวเอง เพื่อใช้เป็นเสียงต้นแบบและคำถอดเสียง */
 const OWN_VOICE_SCRIPT =
@@ -33,15 +63,44 @@ interface StudioPageProps {
 
 export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerated }) => {
   const defaultModel = models.find((m) => m.isDefault) || models[0];
-  const [selectedModelId, setSelectedModelId] = useState<string>(defaultModel?.id || '');
+  // จำเสียง/โมเดลที่เลือกไว้ต่อบัญชี: เปิดเว็บครั้งหน้าก็ใช้น้ำเสียงเดิม
+  const [savedPrefs] = useState<VoicePrefs | null>(() => loadVoicePrefs(user.uid));
+  const [selectedModelId, setSelectedModelId] = useState<string>(
+    savedPrefs?.modelId || defaultModel?.id || ''
+  );
   const [text, setText] = useState('');
   const [mode, setMode] = useState<'standard' | 'clone'>('standard');
-  const [selectedVoice, setSelectedVoice] = useState<string>('default');
+  const [selectedVoice, setSelectedVoice] = useState<string>(savedPrefs?.voice || 'default');
   const isAdmin = isAdminEmail(user.email);
 
-  // Shared voice library (คลังเสียงกลาง)
+  // คลังเสียง: เสียงเริ่มต้นของ zgen + เสียงที่แอดมินเพิ่ม (ค่าเริ่มต้นเลือกเสียงแรกไว้เลย)
   const [sharedVoices, setSharedVoices] = useState<SharedVoice[]>([]);
-  const [selectedSharedId, setSelectedSharedId] = useState<string>('');
+  const [selectedSharedId, setSelectedSharedId] = useState<string>(
+    savedPrefs ? savedPrefs.libraryId || '' : BUILTIN_VOICES[0].id
+  );
+  const libraryVoices: LibraryVoice[] = [
+    ...BUILTIN_VOICES.map((v) => ({ ...v, builtin: true })),
+    ...sharedVoices.map((v) => ({
+      id: v.id,
+      name: v.name,
+      description: v.description,
+      audioUrl: v.audioUrl,
+      referenceText: v.referenceText,
+      builtin: false,
+    })),
+  ];
+  const selectedLibraryVoice = libraryVoices.find((v) => v.id === selectedSharedId);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        prefsKey(user.uid),
+        JSON.stringify({ modelId: selectedModelId, voice: selectedVoice, libraryId: selectedSharedId })
+      );
+    } catch {
+      // localStorage ใช้ไม่ได้ (เช่นโหมดส่วนตัว) ก็แค่ไม่จำ
+    }
+  }, [user.uid, selectedModelId, selectedVoice, selectedSharedId]);
 
   // Rate-limit cooldown (วินาทีที่ต้องรอ)
   const [cooldownSec, setCooldownSec] = useState(0);
@@ -67,6 +126,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     chars: number;
     durationMs: number;
     modelName: string;
+    mimeType: string;
   } | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -248,12 +308,20 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
       return;
     }
 
-    const sharedVoice =
-      mode === 'standard' && selectedSharedId
-        ? sharedVoices.find((v) => v.id === selectedSharedId)
+    let sharedVoice: LibraryVoice | undefined =
+      mode === 'standard' ? selectedLibraryVoice : undefined;
+    // โมเดลที่พูดไทยได้เฉพาะเมื่อมีเสียงต้นแบบ: ถ้ายังไม่ได้เลือก ใช้เสียงเริ่มต้นตัวแรกให้
+    if (mode === 'standard' && !sharedVoice && modelNeedsReference(currentModel.openrouterModelId)) {
+      sharedVoice = { ...BUILTIN_VOICES[0], builtin: true };
+    }
+    // ถ้าโมเดลมีเสียงชื่อเดียวกันในตัว (เช่น HeyGen) ใช้เสียงในตัวเลย ไม่ต้องโคลน
+    const nativeVoiceId =
+      sharedVoice?.nativeVoiceId &&
+      (currentModel.voices || []).some((v) => v.voiceId === sharedVoice?.nativeVoiceId)
+        ? sharedVoice.nativeVoiceId
         : undefined;
-    if (sharedVoice && !currentModel.supportsCloning) {
-      setErrorMsg('โมเดลที่เลือกใช้เสียงจากคลังไม่ได้ กรุณาเปลี่ยนโมเดลหรือเลือกเสียงเริ่มต้น');
+    if (sharedVoice && !nativeVoiceId && !currentModel.supportsCloning) {
+      setErrorMsg('โมเดลที่เลือกใช้เสียงจากคลังไม่ได้ กรุณาเปลี่ยนโมเดลหรือเลือกเสียงของโมเดล');
       return;
     }
 
@@ -287,7 +355,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     const started = Date.now();
     try {
       let sharedRefDataUrl: string | undefined;
-      if (sharedVoice) {
+      if (sharedVoice && !nativeVoiceId) {
         const res = await fetch(sharedVoice.audioUrl);
         if (!res.ok) throw new Error('โหลดเสียงจากคลังไม่สำเร็จ กรุณาลองใหม่');
         sharedRefDataUrl = await blobToDataUrl(await res.blob());
@@ -297,9 +365,10 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
         modelId: currentModel.id,
         openrouterModelId: currentModel.openrouterModelId,
         text: text.trim(),
-        voice: mode === 'standard' && !sharedVoice ? selectedVoice : undefined,
+        voice: mode === 'standard' ? nativeVoiceId || (sharedVoice ? undefined : selectedVoice) : undefined,
         referenceAudioBase64: mode === 'clone' ? refAudioDataUrl : sharedRefDataUrl,
-        referenceText: mode === 'clone' ? referenceText : sharedVoice?.referenceText || undefined,
+        referenceText:
+          mode === 'clone' ? referenceText : sharedRefDataUrl ? sharedVoice?.referenceText || undefined : undefined,
       });
 
       setResultAudioUrl((prev) => {
@@ -310,6 +379,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
         chars: response.chars,
         durationMs: response.durationMs,
         modelName: currentModel.displayName,
+        mimeType: response.audioBlob.type,
       });
 
       // Save generation history + MP3 to Storage/Firestore
@@ -321,7 +391,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
         modelName: currentModel.displayName,
         text: text.trim(),
         voice: mode === 'clone' ? 'cloned' : sharedVoice ? `library:${sharedVoice.name}`.slice(0, 120) : selectedVoice,
-        isCloned: mode === 'clone' || Boolean(sharedVoice),
+        isCloned: mode === 'clone' || Boolean(sharedRefDataUrl),
         chars: response.chars,
         cost: response.cost,
         status: 'success',
@@ -489,7 +559,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
               </div>
               <AudioPlayer
                 src={resultAudioUrl}
-                downloadFilename={`zgen-${Date.now()}.mp3`}
+                downloadFilename={`zgen-${Date.now()}.${audioExtension(resultMeta?.mimeType)}`}
               />
             </div>
           )}
@@ -591,15 +661,18 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                   <div className="space-y-2 pt-1">
                     <span className="text-xs font-medium text-zinc-300 flex items-center gap-1.5">
                       <Lock className="w-3 h-3 text-zinc-500" />
-                      คลังเสียง zgen ({sharedVoices.length})
+                      คลังเสียง zgen ({libraryVoices.length})
                     </span>
-                    {sharedVoices.length === 0 ? (
-                      <p className="text-xs text-zinc-500">ยังไม่มีเสียงในคลัง (แอดมินเพิ่มได้ที่หน้าแอดมิน → คลังเสียง)</p>
-                    ) : !currentModel?.supportsCloning ? (
+                    <p className="text-xs text-zinc-500">
+                      {selectedLibraryVoice
+                        ? `ใช้เสียง "${selectedLibraryVoice.name}" ทุกครั้ง (ระบบจำไว้ให้ เปิดเว็บครั้งหน้าก็ใช้เสียงเดิม) กดซ้ำเพื่อยกเลิก`
+                        : 'เลือกเสียงเพื่อให้ได้น้ำเสียงเดิมทุกครั้ง ระบบจะจำเสียงที่เลือกไว้ให้'}
+                    </p>
+                    {!currentModel?.supportsCloning ? (
                       <p className="text-xs text-zinc-500">โมเดลนี้ใช้เสียงจากคลังไม่ได้ กรุณาเลือกโมเดลที่รองรับโคลนเสียง</p>
                     ) : (
                       <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                        {sharedVoices.map((v) => {
+                        {libraryVoices.map((v) => {
                           const isSelected = selectedSharedId === v.id;
                           return (
                             <div
@@ -619,6 +692,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                                 <span className="min-w-0">
                                   <span className={`block text-xs font-medium ${isSelected ? 'text-amber-200' : 'text-zinc-200'}`}>
                                     {v.name}
+                                    {v.builtin && <span className="ml-1.5 text-zinc-500 font-normal">· เสียงเริ่มต้น</span>}
                                   </span>
                                   {v.description && (
                                     <span className="block text-xs text-zinc-500 mt-0.5">{v.description}</span>

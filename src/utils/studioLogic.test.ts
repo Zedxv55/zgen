@@ -7,6 +7,10 @@ import {
   checkSlidingWindowRateLimit,
   GLOBAL_RATE_LIMIT_PER_MIN,
   rateLimitMessageThai,
+  modelNeedsReference,
+  needsPcmFallback,
+  parsePcmContentType,
+  pcmToWav,
   isAdminEmail,
   maskApiKey,
   shouldRetryOpenRouterResponse,
@@ -116,4 +120,22 @@ test('ลิมิตรวมทั้งเว็บ: 10 คนเจนพร
   // ครบนาทีแล้ว เจนต่อได้
   const later = checkSlidingWindowRateLimit(bucket, start + 60_001, GLOBAL_RATE_LIMIT_PER_MIN);
   assert.equal(later.allowed, true);
+});
+
+test('HeyGen ส่งได้แค่ PCM: ตรวจจับ error แล้วห่อเป็น WAV ได้ถูกต้อง', () => {
+  assert.equal(
+    needsPcmFallback(400, '{"error":{"message":"response_format \\"mp3\\" is not supported by this provider. Supported: pcm."}}'),
+    true
+  );
+  assert.equal(needsPcmFallback(400, 'bad text'), false);
+  assert.deepEqual(parsePcmContentType('audio/pcm;rate=44100;channels=1'), { rate: 44100, channels: 1 });
+  const wav = pcmToWav(new Uint8Array(1000), 44100, 1);
+  assert.equal(wav.byteLength, 1044);
+  assert.equal(String.fromCharCode(...wav.slice(0, 4)), 'RIFF');
+  assert.equal(new DataView(wav.buffer).getUint32(24, true), 44100);
+});
+
+test('S2.1 Pro ฟรีต้องมีเสียงต้นแบบ', () => {
+  assert.equal(modelNeedsReference('fish-audio/s2.1-pro-free:free'), true);
+  assert.equal(modelNeedsReference('fish-audio/s3-pro:free'), false);
 });

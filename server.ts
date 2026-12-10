@@ -16,6 +16,9 @@ import {
   isAdminEmail,
   MAX_RETRIES,
   MIN_AUDIO_BYTES,
+  needsPcmFallback,
+  parsePcmContentType,
+  pcmToWav,
   rateLimitMessageThai,
   RETRY_DELAY_MS,
   shouldRetryOpenRouterResponse,
@@ -50,19 +53,23 @@ class NonRetryableError extends Error {}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// จำว่าโมเดลไหนส่งได้แค่ PCM (เช่น HeyGen) จะได้ไม่ต้องลอง mp3 ก่อนทุกครั้ง
+const pcmOnlyModels = new Set<string>();
+
 async function callOpenRouterTTS(params: {
   openrouterModelId: string;
   text: string;
   voice?: string;
   referenceAudioDataUrl?: string;
   referenceText?: string;
-}): Promise<{ buffer: Buffer; attempts: number }> {
+}): Promise<{ buffer: Buffer; attempts: number; mimeType: string }> {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
     throw new Error('ยังไม่ได้ตั้งค่า OPENROUTER_API_KEY ใน Secrets ของระบบ');
   }
 
-  const body = buildOpenRouterSpeechBody(params);
+  let responseFormat: 'mp3' | 'pcm' = pcmOnlyModels.has(params.openrouterModelId) ? 'pcm' : 'mp3';
+  let body = buildOpenRouterSpeechBody({ ...params, responseFormat });
   let lastStatus = 500;
   let lastErrorText = '';
 
@@ -83,6 +90,14 @@ async function callOpenRouterTTS(params: {
 
       if (!response.ok) {
         lastErrorText = await response.text().catch(() => '');
+        if (responseFormat === 'mp3' && needsPcmFallback(response.status, lastErrorText)) {
+          // โมเดลนี้ส่งได้แค่ PCM: เปลี่ยนรูปแบบแล้วส่งใหม่ทันที (ไม่นับเป็นการลองซ้ำ)
+          pcmOnlyModels.add(params.openrouterModelId);
+          responseFormat = 'pcm';
+          body = buildOpenRouterSpeechBody({ ...params, responseFormat });
+          attempt--;
+          continue;
+        }
         if (shouldRetryOpenRouterResponse(response.status, 0) && attempt < MAX_RETRIES) {
           await sleep(RETRY_DELAY_MS);
           continue;
@@ -101,7 +116,12 @@ async function callOpenRouterTTS(params: {
         throw new Error(translateOpenRouterErrorToThai(200));
       }
 
-      return { buffer, attempts: attempt };
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('pcm') || responseFormat === 'pcm') {
+        const { rate, channels } = parsePcmContentType(contentType);
+        return { buffer: Buffer.from(pcmToWav(buffer, rate, channels)), attempts: attempt, mimeType: 'audio/wav' };
+      }
+      return { buffer, attempts: attempt, mimeType: 'audio/mpeg' };
     } catch (error) {
       if (error instanceof NonRetryableError) throw error;
       if (attempt < MAX_RETRIES) {
@@ -429,7 +449,7 @@ async function startServer() {
 
     const startedAt = Date.now();
     try {
-      const { buffer, attempts } = await callOpenRouterTTS({
+      const { buffer, attempts, mimeType } = await callOpenRouterTTS({
         openrouterModelId,
         text: text.trim(),
         voice: typeof voice === 'string' ? voice : undefined,
@@ -443,7 +463,7 @@ async function startServer() {
       res.json({
         id: `gen_${Date.now().toString(36)}`,
         audioBase64,
-        mimeType: 'audio/mpeg',
+        mimeType,
         byteLength: buffer.byteLength,
         chars,
         cost,

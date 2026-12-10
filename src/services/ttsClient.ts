@@ -78,7 +78,7 @@ export async function requestSpeechGeneration(
 
   let audioBlob: Blob;
   if (typeof data.audioBase64 === 'string' && data.audioBase64.length > 0) {
-    audioBlob = base64ToMp3Blob(data.audioBase64);
+    audioBlob = base64ToMp3Blob(data.audioBase64, typeof data.mimeType === 'string' ? data.mimeType : 'audio/mpeg');
   } else if (typeof data.audioUrl === 'string' && data.audioUrl.length > 0) {
     const audioRes = await fetch(data.audioUrl);
     audioBlob = await audioRes.blob();

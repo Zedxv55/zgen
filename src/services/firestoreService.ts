@@ -124,7 +124,23 @@ export async function seedDefaultModelsIfEmpty(adminEmail?: string | null): Prom
   try {
     const existing = await getDocs(query(collection(db, 'models'), limit(1)));
     if (!existing.empty) {
-      return fetchAllModels();
+      // อัปเดตโมเดลที่สร้างไว้ก่อนหน้า: เติมรายการเสียงที่ยังว่าง (เช่น HeyGen 24 เสียง)
+      const all = await fetchAllModels();
+      const patches = all.flatMap((m) => {
+        const def = DEFAULT_MODELS.find((d) => d.openrouterModelId === m.openrouterModelId);
+        return def && def.voices.length > 0 && (!m.voices || m.voices.length === 0)
+          ? [{ id: m.id, voices: def.voices }]
+          : [];
+      });
+      if (patches.length > 0) {
+        const patchBatch = writeBatch(db);
+        for (const p of patches) {
+          patchBatch.update(doc(db, 'models', p.id), { voices: p.voices, updatedAt: serverTimestamp() });
+        }
+        await patchBatch.commit();
+        return fetchAllModels();
+      }
+      return all;
     }
 
     const batch = writeBatch(db);
@@ -295,10 +311,11 @@ export async function saveGenerationRecord(params: {
   let audioUrl = '';
 
   if (params.status === 'success' && params.audioBlob) {
-    storagePath = `generations/${params.uid}/${params.id}.mp3`;
+    const isWav = params.audioBlob.type.includes('wav');
+    storagePath = `generations/${params.uid}/${params.id}.${isWav ? 'wav' : 'mp3'}`;
     try {
       const storageRef = ref(storage, storagePath);
-      await uploadBytes(storageRef, params.audioBlob, { contentType: 'audio/mpeg' });
+      await uploadBytes(storageRef, params.audioBlob, { contentType: isWav ? 'audio/wav' : 'audio/mpeg' });
       audioUrl = await getDownloadURL(storageRef);
     } catch {
       // Fallback if Storage CORS or bucket permissions are restricted in preview
