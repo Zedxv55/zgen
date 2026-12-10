@@ -10,6 +10,8 @@ import {
   modelNeedsReference,
   toSpeakableText,
   resolveApiBaseUrl,
+  cleanApiKey,
+  extractOpenRouterMessage,
   needsPcmFallback,
   parsePcmContentType,
   pcmToWav,
@@ -154,4 +156,10 @@ test('VITE_FUNCTIONS_BASE_URL ใช้ได้เฉพาะ URL เต็ม
   assert.equal(resolveApiBaseUrl(''), '');
   assert.equal(resolveApiBaseUrl(undefined), '');
   assert.equal(resolveApiBaseUrl('https://api.example.com/'), 'https://api.example.com');
+});
+
+test('คีย์ OpenRouter: ตัดเครื่องหมายคำพูด และบอกเหตุผลจาก OpenRouter', () => {
+  assert.equal(cleanApiKey(' "sk-or-v1-abc" '), 'sk-or-v1-abc');
+  assert.equal(extractOpenRouterMessage('{"error":{"message":"User not found.","code":401}}'), 'User not found.');
+  assert.match(translateOpenRouterErrorToThai(401, '{"error":{"message":"User not found."}}'), /User not found\./);
 });

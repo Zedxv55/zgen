@@ -74,7 +74,13 @@ export function buildSpeechPayload(input: OpenRouterTTSInput, responseFormat: 'm
 
 export function translateErrorToThai(status: number, raw?: string): string {
   if (status === 401 || status === 403) {
-    return 'API Key ของ OpenRouter ไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งาน';
+    let reason = '';
+    try {
+      reason = String(JSON.parse(raw || '{}')?.error?.message || '');
+    } catch {
+      reason = (raw || '').slice(0, 200);
+    }
+    return `OpenRouter ไม่ยอมรับ API Key ที่ตั้งไว้${reason ? ` (เหตุผลจาก OpenRouter: ${reason})` : ''}`;
   }
   if (status === 429) {
     return 'ระบบ OpenRouter มีผู้ใช้งานหนาแน่นชั่วคราว กรุณารอสักครู่แล้วลองใหม่';

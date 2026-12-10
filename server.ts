@@ -9,6 +9,7 @@ import { getAuth } from 'firebase-admin/auth';
 import {
   buildOpenRouterSpeechBody,
   calculateGenerationCost,
+  extractOpenRouterMessage,
   checkSlidingWindowRateLimit,
   countChars,
   DEFAULT_MODELS,
@@ -21,6 +22,7 @@ import {
   pcmToWav,
   rateLimitMessageThai,
   RETRY_DELAY_MS,
+  cleanApiKey,
   toSpeakableText,
   shouldRetryOpenRouterResponse,
   translateOpenRouterErrorToThai,
@@ -64,7 +66,7 @@ async function callOpenRouterTTS(params: {
   referenceAudioDataUrl?: string;
   referenceText?: string;
 }): Promise<{ buffer: Buffer; attempts: number; mimeType: string }> {
-  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  const apiKey = cleanApiKey(process.env.OPENROUTER_API_KEY);
   if (!apiKey) {
     throw new Error('ยังไม่ได้ตั้งค่า OPENROUTER_API_KEY ใน Secrets ของระบบ');
   }
@@ -218,8 +220,50 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
-      hasOpenRouterKey: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+      hasOpenRouterKey: Boolean(cleanApiKey(process.env.OPENROUTER_API_KEY)),
     });
+  });
+
+  // GET /api/admin/key-status — แอดมินตรวจว่า OpenRouter ยอมรับคีย์ที่ตั้งไว้ไหม (ไม่ส่งคีย์ออกไป)
+  app.get('/api/admin/key-status', async (req, res) => {
+    const authResult = await verifyBearerToken(req.headers.authorization);
+    if (!authResult || authResult.type !== 'firebase' || !authResult.emailVerified || !isAdminEmail(authResult.email)) {
+      res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบเท่านั้น' });
+      return;
+    }
+    const key = cleanApiKey(process.env.OPENROUTER_API_KEY);
+    if (!key) {
+      res.json({ hasKey: false, valid: false, message: 'ยังไม่ได้ตั้งค่า OPENROUTER_API_KEY ใน Secrets' });
+      return;
+    }
+    const looksRight = key.startsWith('sk-or-');
+    try {
+      const r = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${key}` } });
+      const text = await r.text();
+      if (!r.ok) {
+        res.json({
+          hasKey: true,
+          valid: false,
+          keyLength: key.length,
+          looksRight,
+          status: r.status,
+          message: extractOpenRouterMessage(text) || `HTTP ${r.status}`,
+        });
+        return;
+      }
+      const data = (JSON.parse(text) as { data?: Record<string, unknown> }).data || {};
+      res.json({
+        hasKey: true,
+        valid: true,
+        keyLength: key.length,
+        looksRight,
+        label: data.label,
+        limitRemaining: data.limit_remaining,
+        freeModelDailyRequests: data.free_model_daily_requests,
+      });
+    } catch (err) {
+      res.json({ hasKey: true, valid: false, message: err instanceof Error ? err.message : 'เชื่อมต่อ OpenRouter ไม่ได้' });
+    }
   });
 
   // GET /api/models

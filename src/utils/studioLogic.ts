@@ -342,9 +342,30 @@ export function shouldRetryOpenRouterResponse(status: number, byteLength: number
   return false;
 }
 
+/** ดึงข้อความ error จาก JSON ของ OpenRouter เช่น {"error":{"message":"User not found."}} */
+export function extractOpenRouterMessage(raw?: string): string {
+  if (!raw) return '';
+  try {
+    const parsed = JSON.parse(raw) as { error?: { message?: string } };
+    return String(parsed?.error?.message || '').slice(0, 200);
+  } catch {
+    return raw.slice(0, 200);
+  }
+}
+
+/** ตัดช่องว่างและเครื่องหมายคำพูดที่เผลอใส่มากับคีย์ใน Secrets */
+export function cleanApiKey(raw: string | undefined | null): string {
+  return (raw || '').trim().replace(/^["']|["']$/g, '').trim();
+}
+
 export function translateOpenRouterErrorToThai(status: number, rawMessage?: string): string {
   if (status === 401 || status === 403) {
-    return 'API Key ของ OpenRouter ไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งาน กรุณาติดต่อผู้ดูแลระบบ';
+    const reason = extractOpenRouterMessage(rawMessage);
+    return (
+      'OpenRouter ไม่ยอมรับ API Key ที่ตั้งไว้' +
+      (reason ? ` (เหตุผลจาก OpenRouter: ${reason})` : '') +
+      ' แอดมินตรวจคีย์ได้ที่หน้าแอดมิน → ตั้งค่าระบบ → ตรวจสอบคีย์ OpenRouter'
+    );
   }
   if (status === 429) {
     return 'ระบบ OpenRouter มีผู้ใช้งานหนาแน่นชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้ง';

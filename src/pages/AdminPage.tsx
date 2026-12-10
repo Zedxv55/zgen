@@ -15,6 +15,7 @@ import {
   Mic,
 } from 'lucide-react';
 import { AudioPlayer } from '../components/AudioPlayer';
+import { auth } from '../lib/firebase';
 import { SharedVoicesAdmin } from '../components/SharedVoicesAdmin';
 import {
   deleteModel,
@@ -78,6 +79,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [allowSignups, setAllowSignups] = useState(true);
   const [announcement, setAnnouncement] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
+  const [keyStatus, setKeyStatus] = useState<Record<string, unknown> | null>(null);
+  const [checkingKey, setCheckingKey] = useState(false);
+
+  const handleCheckKey = async () => {
+    setCheckingKey(true);
+    setKeyStatus(null);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const res = await fetch('/api/admin/key-status', { headers: { Authorization: `Bearer ${token}` } });
+      setKeyStatus(await res.json());
+    } catch (err) {
+      setKeyStatus({ valid: false, message: err instanceof Error ? err.message : 'ตรวจสอบไม่สำเร็จ' });
+    } finally {
+      setCheckingKey(false);
+    }
+  };
 
   if (!isAdminEmail(currentUser.email)) {
     return (
@@ -980,6 +997,51 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               placeholder="เว้นว่างไว้หากไม่ต้องการแสดงประกาศ"
               className="w-full bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500"
             />
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium text-white">ตรวจสอบคีย์ OpenRouter</p>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  เช็กว่า OpenRouter ยอมรับคีย์ใน Secrets (OPENROUTER_API_KEY) ของเว็บนี้ไหม โดยไม่แสดงคีย์
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCheckKey()}
+                disabled={checkingKey}
+                className="px-4 py-2 text-xs font-semibold bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-50 text-white rounded-lg whitespace-nowrap cursor-pointer"
+              >
+                {checkingKey ? 'กำลังตรวจ...' : 'ตรวจสอบคีย์'}
+              </button>
+            </div>
+            {keyStatus && (
+              <div
+                className={`text-xs rounded-lg px-3 py-2 border space-y-0.5 ${
+                  keyStatus.valid
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                    : 'bg-red-500/10 border-red-500/30 text-red-200'
+                }`}
+              >
+                <p className="font-medium">{keyStatus.valid ? 'คีย์ใช้งานได้' : 'คีย์ใช้งานไม่ได้'}</p>
+                {keyStatus.message ? <p>เหตุผล: {String(keyStatus.message)}</p> : null}
+                {keyStatus.label ? <p>คีย์: {String(keyStatus.label)}</p> : null}
+                {keyStatus.keyLength ? (
+                  <p>
+                    ความยาวคีย์ {String(keyStatus.keyLength)} ตัวอักษร
+                    {keyStatus.looksRight === false ? ' · ไม่ได้ขึ้นต้นด้วย sk-or- (น่าจะวางผิดค่า)' : ''}
+                  </p>
+                ) : null}
+                {keyStatus.freeModelDailyRequests ? (
+                  <p>
+                    โควตาโมเดลฟรีวันนี้: ใช้ไป{' '}
+                    {String((keyStatus.freeModelDailyRequests as { used?: number }).used ?? '-')} /{' '}
+                    {String((keyStatus.freeModelDailyRequests as { limit?: number }).limit ?? '-')} ครั้ง
+                  </p>
+                ) : null}
+              </div>
+            )}
           </div>
 
           <button
