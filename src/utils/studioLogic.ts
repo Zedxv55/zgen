@@ -360,7 +360,9 @@ export function cleanApiKey(raw: string | undefined | null): string {
     .replace(/^["']|["']$/g, '')
     .trim()
     .replace(/^bearer\s+/i, '')
-    .trim();
+    .trim()
+    // โปรแกรมจดโน้ต/มือถือมักเปลี่ยน "sk-or-" ตัวแรกเป็นตัวใหญ่ ("Sk-or-") ซึ่ง OpenRouter ไม่รับ
+    .replace(/^sk-or-/i, 'sk-or-');
 }
 
 export function translateOpenRouterErrorToThai(status: number, rawMessage?: string): string {

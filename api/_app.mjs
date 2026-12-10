@@ -292,7 +292,7 @@ function extractOpenRouterMessage(raw) {
   }
 }
 function cleanApiKey(raw) {
-  return (raw || "").trim().replace(/^["']|["']$/g, "").trim().replace(/^bearer\s+/i, "").trim();
+  return (raw || "").trim().replace(/^["']|["']$/g, "").trim().replace(/^bearer\s+/i, "").trim().replace(/^sk-or-/i, "sk-or-");
 }
 function translateOpenRouterErrorToThai(status, rawMessage) {
   if (status === 401 || status === 403) {
