@@ -1,3 +1,5 @@
+import { toSpeakableText } from './types';
+
 const OPENROUTER_SPEECH_URL = 'https://openrouter.ai/api/v1/audio/speech';
 const MIN_AUDIO_BYTES = 5 * 1024;
 const MAX_RETRIES = 4;
@@ -92,6 +94,8 @@ export function translateErrorToThai(status: number, raw?: string): string {
 export async function generateSpeechWithRetry(
   input: OpenRouterTTSInput
 ): Promise<{ buffer: Buffer; attempts: number; mimeType: string }> {
+  // ชื่อเว็บ zgen ให้อ่านว่า "ซีเจน" ทุกโมเดล
+  input = { ...input, text: toSpeakableText(input.text) };
   let responseFormat: 'mp3' | 'pcm' = pcmOnlyModels.has(input.openrouterModelId) ? 'pcm' : 'mp3';
   let payload = buildSpeechPayload(input, responseFormat);
   let lastStatus = 500;

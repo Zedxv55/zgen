@@ -120,13 +120,15 @@ service cloud.firestore {
 
     function isValidSharedVoice(data) {
       return data.keys().hasAll(['id', 'name', 'description', 'referenceText', 'storagePath', 'audioUrl', 'durationSec', 'mimeType', 'enabled', 'order', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'name', 'description', 'referenceText', 'storagePath', 'audioUrl', 'durationSec', 'mimeType', 'enabled', 'order', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'description', 'referenceText', 'storagePath', 'audioUrl', 'previewUrl', 'previewPath', 'durationSec', 'mimeType', 'enabled', 'order', 'createdBy', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.description is string && data.description.size() <= 300
         && data.referenceText is string && data.referenceText.size() <= 2000
         && data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 400
         && data.audioUrl is string && data.audioUrl.size() >= 1 && data.audioUrl.size() <= 2000
+        && (!('previewUrl' in data) || (data.previewUrl is string && data.previewUrl.size() <= 2000))
+        && (!('previewPath' in data) || (data.previewPath is string && data.previewPath.size() <= 400))
         && (data.durationSec is int || data.durationSec is float) && data.durationSec >= 1 && data.durationSec <= 120
         && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 64
         && data.enabled is bool

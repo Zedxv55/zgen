@@ -55,16 +55,33 @@ export const HEYGEN_VOICES = [
   { voiceId: 'rory', label: 'Rory' },
 ];
 
-/** ข้อความที่พูดในไฟล์เสียงเริ่มต้น (ใช้เป็นคำถอดเสียงตอนโคลน) */
+/** เพิ่มเลขนี้เมื่อเปลี่ยนไฟล์ใน public/voices/ เพื่อไม่ให้เบราว์เซอร์ใช้ไฟล์เก่าที่แคชไว้ */
+const VOICE_FILES_VERSION = 2;
+
+/** ชื่อเว็บอ่านว่า "ซีเจน" (zee gen) */
+export const BRAND_SPOKEN = 'ซีเจน';
+
+/** แปลงคำว่า zgen ในข้อความให้เป็นคำอ่าน "ซีเจน" ก่อนส่งให้โมเดลเสียง ทุกโมเดลจะได้อ่านเหมือนกัน */
+export function toSpeakableText(text: string): string {
+  return text.replace(/\bz[\s-]?gen\b/gi, BRAND_SPOKEN);
+}
+
+/**
+ * ข้อความเสียงตัวอย่าง (ประมาณ 9 วินาที) ที่ทุกเสียงในคลังพูด
+ * ไฟล์ public/voices/*.mp3 พูดประโยคนี้ และใช้เป็นคำถอดเสียงตอนโคลนด้วย
+ */
 export const BUILTIN_VOICE_SCRIPT =
-  'ยินดีต้อนรับสู่ zgen วันนี้เราจะพาไปฟังเรื่องราวที่น่าสนใจ ทั้งวิทยาศาสตร์ ประวัติศาสตร์ ' +
-  'และเรื่องใกล้ตัวในชีวิตประจำวัน ลองฟังให้จบ แล้วคุณจะพบว่าโลกใบนี้ยังมีเรื่องน่าทึ่งรออยู่อีกมากมาย';
+  'ยินดีต้อนรับสู่ ซีเจน เว็บสร้างเสียงพูดด้วย AI แค่พิมพ์ข้อความ เลือกเสียงที่ชอบ ' +
+  'แล้วกดสร้างเสียง ก็ฟังได้ทันที ง่ายและรวดเร็ว';
 
 export interface BuiltinVoice {
   id: string;
   name: string;
   description: string;
+  /** ไฟล์เสียงต้นแบบที่ส่งให้โมเดลโคลน */
   audioUrl: string;
+  /** เสียงตัวอย่างสั้นๆ ที่ให้ผู้ใช้กดฟัง (ไม่ใช่ไฟล์ต้นฉบับ) */
+  previewUrl: string;
   referenceText: string;
   /** ถ้าโมเดลมีเสียงชื่อนี้ในตัว (เช่น HeyGen) จะใช้เสียงนั้นตรงๆ แทนการโคลน (ว่าง = โคลนจากไฟล์เสมอ) */
   nativeVoiceId: string;
@@ -78,14 +95,16 @@ export interface BuiltinVoice {
  * คำอธิบายโทนเสียงวัดจากระดับเสียง (pitch) ของไฟล์
  */
 export const BUILTIN_VOICES: BuiltinVoice[] = [
-  // เสียงหลัก: เสียงของเจ้าของเว็บ (ไฟล์ public/voices/liam.mp3 ไม่มีคำถอดเสียง)
+  // เสียงหลัก: เสียงของเจ้าของเว็บ
+  // liam-ref.mp3 = เสียงต้นแบบสำหรับโคลน (ไม่แสดงในหน้าเว็บ), liam.mp3 = เสียงตัวอย่างที่โคลนแล้ว
   {
     id: 'builtin-liam',
     name: 'Liam',
     description: 'เสียงหลักของ zgen',
     nativeVoiceId: '',
     featured: true,
-    audioUrl: '/voices/liam.mp3',
+    audioUrl: `/voices/liam-ref.mp3?v=${VOICE_FILES_VERSION}`,
+    previewUrl: `/voices/liam.mp3?v=${VOICE_FILES_VERSION}`,
     referenceText: '',
   },
   ...[
@@ -95,13 +114,24 @@ export const BUILTIN_VOICES: BuiltinVoice[] = [
   { id: 'builtin-bram', name: 'Bram', description: 'โทนทุ้ม', nativeVoiceId: 'bram' },
   { id: 'builtin-hugh', name: 'Hugh', description: 'โทนทุ้มต่ำ', nativeVoiceId: 'hugh' },
   { id: 'builtin-lucian', name: 'Lucian', description: 'โทนทุ้มลึก', nativeVoiceId: 'lucian' },
-].map((v) => ({ ...v, audioUrl: `/voices/${v.nativeVoiceId}.mp3`, referenceText: BUILTIN_VOICE_SCRIPT })),
+].map((v) => ({
+    ...v,
+    audioUrl: `/voices/${v.nativeVoiceId}.mp3?v=${VOICE_FILES_VERSION}`,
+    previewUrl: `/voices/${v.nativeVoiceId}.mp3?v=${VOICE_FILES_VERSION}`,
+    referenceText: BUILTIN_VOICE_SCRIPT,
+  })),
 ];
 
 /** โมเดลที่พูดภาษาไทยได้เฉพาะเมื่อมีเสียงต้นแบบ (ไม่ได้เลือกเสียง = ส่งเสียงว่างกลับมา) */
 export function modelNeedsReference(openrouterModelId: string | undefined): boolean {
   return /s2\.1-pro-free/i.test(openrouterModelId || '');
 }
+
+/** หมายเหตุโมเดลรุ่นเก่าที่ AI Studio สร้างไว้ -> หมายเหตุใหม่ (อัปเดตอัตโนมัติตอนแอดมินเข้าเว็บ) */
+export const LEGACY_MODEL_NOTES: Record<string, string> = {
+  'ตอบสนองรวดเร็ว เหมาะกับบทพูดและคอนเทนต์สั้น': 'เร็ว มีเสียงในตัว 24 เสียง ได้ไฟล์ WAV',
+  'รองรับการใส่อารมณ์และโคลนเสียงธรรมชาติ': 'ภาษาไทยต้องเลือกเสียงจากคลัง (ระบบเลือกเสียงแรกให้อัตโนมัติ)',
+};
 
 export const DEFAULT_MODELS: Omit<TTSModel, 'updatedAt'>[] = [
   {

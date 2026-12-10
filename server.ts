@@ -21,6 +21,7 @@ import {
   pcmToWav,
   rateLimitMessageThai,
   RETRY_DELAY_MS,
+  toSpeakableText,
   shouldRetryOpenRouterResponse,
   translateOpenRouterErrorToThai,
 } from './src/utils/studioLogic';
@@ -69,6 +70,8 @@ async function callOpenRouterTTS(params: {
   }
 
   let responseFormat: 'mp3' | 'pcm' = pcmOnlyModels.has(params.openrouterModelId) ? 'pcm' : 'mp3';
+  // ชื่อเว็บ zgen ให้อ่านว่า "ซีเจน" ทุกโมเดล
+  params = { ...params, text: toSpeakableText(params.text) };
   let body = buildOpenRouterSpeechBody({ ...params, responseFormat });
   let lastStatus = 500;
   let lastErrorText = '';

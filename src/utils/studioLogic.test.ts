@@ -8,6 +8,7 @@ import {
   GLOBAL_RATE_LIMIT_PER_MIN,
   rateLimitMessageThai,
   modelNeedsReference,
+  toSpeakableText,
   needsPcmFallback,
   parsePcmContentType,
   pcmToWav,
@@ -138,4 +139,11 @@ test('HeyGen ส่งได้แค่ PCM: ตรวจจับ error แล
 test('S2.1 Pro ฟรีต้องมีเสียงต้นแบบ', () => {
   assert.equal(modelNeedsReference('fish-audio/s2.1-pro-free:free'), true);
   assert.equal(modelNeedsReference('fish-audio/s3-pro:free'), false);
+});
+
+test('ชื่อเว็บ zgen อ่านว่า ซีเจน', () => {
+  assert.equal(toSpeakableText('ยินดีต้อนรับสู่ zgen'), 'ยินดีต้อนรับสู่ ซีเจน');
+  assert.equal(toSpeakableText('ยินดีต้อนรับสู่zgen!'), 'ยินดีต้อนรับสู่ซีเจน!');
+  assert.equal(toSpeakableText('Z-Gen และ Z Gen'), 'ซีเจน และ ซีเจน');
+  assert.equal(toSpeakableText('zgenerator'), 'zgenerator');
 });

@@ -75,6 +75,9 @@ export interface SharedVoice {
   referenceText: string;
   storagePath: string;
   audioUrl: string;
+  /** เสียงตัวอย่างประมาณ 9 วินาทีที่โคลนจากต้นแบบ (ไม่มี = ใช้ไฟล์ต้นแบบแทน) */
+  previewUrl?: string;
+  previewPath?: string;
   durationSec: number;
   mimeType: string;
   enabled: boolean;

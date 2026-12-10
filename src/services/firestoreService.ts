@@ -26,7 +26,7 @@ import type {
   UserRole,
   VoiceProfile,
 } from '../types/studio';
-import { DEFAULT_MODELS, generateSafeId, isAdminEmail, maskApiKey } from '../utils/studioLogic';
+import { DEFAULT_MODELS, generateSafeId, isAdminEmail, LEGACY_MODEL_NOTES, maskApiKey } from '../utils/studioLogic';
 
 export async function fetchSystemConfig(): Promise<SystemConfig> {
   const path = 'system/config';
@@ -128,14 +128,15 @@ export async function seedDefaultModelsIfEmpty(adminEmail?: string | null): Prom
       const all = await fetchAllModels();
       const patches = all.flatMap((m) => {
         const def = DEFAULT_MODELS.find((d) => d.openrouterModelId === m.openrouterModelId);
-        return def && def.voices.length > 0 && (!m.voices || m.voices.length === 0)
-          ? [{ id: m.id, voices: def.voices }]
-          : [];
+        const patch: Partial<TTSModel> = {};
+        if (def && def.voices.length > 0 && (!m.voices || m.voices.length === 0)) patch.voices = def.voices;
+        if (LEGACY_MODEL_NOTES[m.note]) patch.note = LEGACY_MODEL_NOTES[m.note];
+        return Object.keys(patch).length > 0 ? [{ id: m.id, patch }] : [];
       });
       if (patches.length > 0) {
         const patchBatch = writeBatch(db);
         for (const p of patches) {
-          patchBatch.update(doc(db, 'models', p.id), { voices: p.voices, updatedAt: serverTimestamp() });
+          patchBatch.update(doc(db, 'models', p.id), { ...p.patch, updatedAt: serverTimestamp() });
         }
         await patchBatch.commit();
         return fetchAllModels();
@@ -614,11 +615,29 @@ export async function updateSharedVoice(
   }
 }
 
-export async function deleteSharedVoice(id: string, storagePath: string): Promise<void> {
+/** อัปโหลดเสียงตัวอย่าง (โคลนจากต้นแบบ) แล้วผูกกับเสียงในคลัง */
+export async function attachSharedVoicePreview(id: string, previewBlob: Blob): Promise<string> {
+  const isWav = previewBlob.type.includes('wav');
+  const previewPath = `sharedVoices/${id}-preview.${isWav ? 'wav' : 'mp3'}`;
+  const storageRef = ref(storage, previewPath);
+  await uploadBytes(storageRef, previewBlob, { contentType: isWav ? 'audio/wav' : 'audio/mpeg' });
+  const previewUrl = await getDownloadURL(storageRef);
+  try {
+    await updateDoc(doc(db, 'sharedVoices', id), { previewUrl, previewPath, updatedAt: serverTimestamp() });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `sharedVoices/${id}`);
+  }
+  return previewUrl;
+}
+
+export async function deleteSharedVoice(id: string, storagePath: string, previewPath?: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'sharedVoices', id));
     if (storagePath) {
       await deleteObject(ref(storage, storagePath)).catch(() => {});
+    }
+    if (previewPath) {
+      await deleteObject(ref(storage, previewPath)).catch(() => {});
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `sharedVoices/${id}`);

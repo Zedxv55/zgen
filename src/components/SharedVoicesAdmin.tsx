@@ -3,13 +3,29 @@ import { ArrowDown, ArrowUp, Loader2, Plus, Trash2, Upload } from 'lucide-react'
 import { AudioPlayer } from './AudioPlayer';
 import { VoiceRecorder } from './VoiceRecorder';
 import {
+  attachSharedVoicePreview,
   createSharedVoice,
   deleteSharedVoice,
   fetchSharedVoices,
   updateSharedVoice,
 } from '../services/firestoreService';
+import { requestSpeechGeneration } from '../services/ttsClient';
 import type { SharedVoice } from '../types/studio';
-import { prepareReferenceAudio } from '../utils/audioUtils';
+import { blobToDataUrl, prepareReferenceAudio } from '../utils/audioUtils';
+import { BUILTIN_VOICE_SCRIPT, DEFAULT_MODELS } from '../utils/studioLogic';
+
+/** โคลนเสียงตัวอย่างประมาณ 9 วินาที ("ยินดีต้อนรับสู่ ซีเจน ...") จากไฟล์ต้นแบบ */
+async function generatePreview(referenceBlob: Blob, referenceText: string): Promise<Blob> {
+  const model = DEFAULT_MODELS[0];
+  const res = await requestSpeechGeneration({
+    modelId: model.id,
+    openrouterModelId: model.openrouterModelId,
+    text: BUILTIN_VOICE_SCRIPT,
+    referenceAudioBase64: await blobToDataUrl(referenceBlob),
+    referenceText: referenceText || undefined,
+  });
+  return res.audioBlob;
+}
 
 interface SharedVoicesAdminProps {
   adminEmail: string;
@@ -31,6 +47,7 @@ export const SharedVoicesAdmin: React.FC<SharedVoicesAdminProps> = ({ adminEmail
   const [referenceText, setReferenceText] = useState('');
   const [audio, setAudio] = useState<{ blob: Blob; mimeType: string; durationSec: number; label: string; previewUrl: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [previewingId, setPreviewingId] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const load = async () => {
@@ -101,11 +118,28 @@ export const SharedVoicesAdmin: React.FC<SharedVoicesAdminProps> = ({ adminEmail
       setDescription('');
       setReferenceText('');
       setAudio(null);
-      onNotice(`เพิ่มเสียง "${created.name}" เข้าคลังแล้ว`);
+      onNotice(`เพิ่มเสียง "${created.name}" เข้าคลังแล้ว กำลังทำเสียงตัวอย่าง...`);
+      // ทำเสียงตัวอย่างให้อัตโนมัติ ผู้ใช้จะได้ฟังตัวอย่าง ไม่ใช่ไฟล์ต้นฉบับ
+      void makePreview(created, audio.blob);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เพิ่มเสียงไม่สำเร็จ');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const makePreview = async (v: SharedVoice, referenceBlob?: Blob) => {
+    setPreviewingId(v.id);
+    try {
+      const blob = referenceBlob || (await (await fetch(v.audioUrl)).blob());
+      const preview = await generatePreview(blob, v.referenceText);
+      const previewUrl = await attachSharedVoicePreview(v.id, preview);
+      setVoices((prev) => prev.map((x) => (x.id === v.id ? { ...x, previewUrl } : x)));
+      onNotice(`ทำเสียงตัวอย่างของ "${v.name}" แล้ว`);
+    } catch (err) {
+      setError(`ทำเสียงตัวอย่างไม่สำเร็จ: ${err instanceof Error ? err.message : ''} (กด "ทำเสียงตัวอย่างใหม่" เพื่อลองอีกครั้ง)`);
+    } finally {
+      setPreviewingId('');
     }
   };
 
@@ -139,7 +173,7 @@ export const SharedVoicesAdmin: React.FC<SharedVoicesAdminProps> = ({ adminEmail
   const handleDelete = async (v: SharedVoice) => {
     if (!window.confirm(`ลบเสียง "${v.name}" ออกจากคลัง? ผู้ใช้จะเลือกเสียงนี้ไม่ได้อีก`)) return;
     try {
-      await deleteSharedVoice(v.id, v.storagePath);
+      await deleteSharedVoice(v.id, v.storagePath, v.previewPath);
       setVoices((prev) => prev.filter((x) => x.id !== v.id));
       onNotice(`ลบเสียง "${v.name}" แล้ว`);
     } catch (err) {
@@ -267,7 +301,20 @@ export const SharedVoicesAdmin: React.FC<SharedVoicesAdminProps> = ({ adminEmail
                 </button>
               </div>
             </div>
-            <AudioPlayer src={v.audioUrl} compact allowDownload={false} />
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+                <span>{v.previewUrl ? 'เสียงตัวอย่าง (ที่ผู้ใช้ได้ยิน)' : 'ยังไม่มีเสียงตัวอย่าง ผู้ใช้จะได้ยินไฟล์ต้นแบบ'}</span>
+                <button
+                  type="button"
+                  onClick={() => void makePreview(v)}
+                  disabled={previewingId === v.id}
+                  className="text-amber-400 hover:text-amber-300 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  {previewingId === v.id ? 'กำลังทำ...' : 'ทำเสียงตัวอย่างใหม่'}
+                </button>
+              </div>
+              <AudioPlayer src={v.previewUrl || v.audioUrl} compact allowDownload={false} />
+            </div>
           </div>
         ))}
       </div>

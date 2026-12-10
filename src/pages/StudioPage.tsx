@@ -28,6 +28,8 @@ interface LibraryVoice {
   name: string;
   description: string;
   audioUrl: string;
+  /** เสียงตัวอย่างที่ให้กดฟัง (ไม่ใช่ไฟล์ต้นแบบ) */
+  previewUrl: string;
   referenceText: string;
   nativeVoiceId?: string;
   builtin: boolean;
@@ -86,6 +88,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
       name: v.name,
       description: v.description,
       audioUrl: v.audioUrl,
+      previewUrl: v.previewUrl || v.audioUrl,
       referenceText: v.referenceText,
       builtin: false,
     })),
@@ -708,7 +711,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                                 </span>
                                 {isSelected && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
                               </button>
-                              <AudioPlayer src={v.audioUrl} compact allowDownload={false} />
+                              <AudioPlayer src={v.previewUrl} compact allowDownload={false} />
                             </div>
                           );
                         })}
