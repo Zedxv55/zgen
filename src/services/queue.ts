@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { joinAudio, splitText } from '../utils/longText';
 import { countChars } from '../utils/studioLogic';
 import { saveGenerationRecord } from './firestoreService';
+import { bumpClip } from './live';
 import { putClip } from './localStore';
 import { RateLimitError, requestSpeechGeneration } from './ttsClient';
 
@@ -180,6 +181,7 @@ async function work(job: Job): Promise<void> {
   state.finished.slice(KEEP_FINISHED - 1).forEach((f) => URL.revokeObjectURL(f.url));
   set({ jobs: state.jobs.filter((j) => j.id !== job.id), finished: [item, ...state.finished.slice(0, KEEP_FINISHED - 1)] });
   void putClip({ id: finalId, uid: job.uid, blob, at: item.at, text: job.text, voice: job.voiceName, model: job.modelName }).catch(() => {});
+  void bumpClip(countChars(job.text));
   void record(job, finalId, 'success', Date.now() - started, undefined, cost);
 }
 

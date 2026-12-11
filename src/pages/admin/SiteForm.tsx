@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { BUILTIN_IDS, FREE_IDS } from '../../data/voices';
 import { listVoices } from '../../services/voiceLibrary';
-import { NEW_ITEM, slugify } from '../../site/content';
+import { type CoverTrack, NEW_ITEM, slugify } from '../../site/content';
+import { TrackField } from './TrackField';
 import { LABELS, LONG, SECTION_NAMES } from './siteLabels';
 
 export const field = 'w-full rounded-xl bg-black border border-white/15 px-4 py-3 text-base focus:border-white focus:outline-none';
@@ -127,6 +128,7 @@ interface FieldProps {
 /** ช่องกรอกที่สร้างเองตามชนิดข้อมูล: ข้อความ ตัวเลข สวิตช์ รายการ (เพิ่ม ลบ เลื่อน) */
 export const SiteField: React.FC<FieldProps> = ({ path, value, onChange }) => {
   if (path === 'brand.logo') return <LogoField value={value as string} onChange={onChange} />;
+  if (path === 'cover.tracks') return <TrackField value={value as CoverTrack[]} onChange={onChange} />;
   if (Array.isArray(value)) return <ListField path={path} value={value} onChange={onChange} />;
   if (value && typeof value === 'object') {
     return (

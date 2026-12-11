@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Crown, ImageDown, RefreshCw } from 'lucide-react';
+import { fetchLive, liveDay, useLive } from '../../services/live';
 import { refreshSiteStats, type SiteStats } from '../../services/siteStats';
 import { dayKey, loadUsage, maskEmail, rankPeople, type Usage } from '../../services/usage';
 import { RulesHelp } from './RulesHelp';
@@ -31,7 +32,9 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
   const load = async (fresh = false) => {
     setBusy(true);
     try {
-      const u = await loadUsage(setReading, fresh);
+      // ยังไม่มีตัวเลขสด: อ่านของจริงแล้วสร้างให้
+      const has = await fetchLive().catch(() => null);
+      const u = await loadUsage(setReading, fresh || !has);
       setUsage(u);
       setSite(await refreshSiteStats(u));
     } catch {
@@ -43,6 +46,20 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
   useEffect(() => {
     void load();
   }, []);
+
+  // มีคนสร้างเสียงเพิ่ม ก็อ่านรายการใหม่เอง (อย่างมากนาทีละครั้ง)
+  const live = useLive();
+  const liveClips = live?.clips ?? -1;
+  const lastLoad = useRef(Date.now());
+  const seenClips = useRef(-1);
+  useEffect(() => {
+    if (liveClips < 0 || busy) return;
+    if (seenClips.current >= 0 && liveClips > seenClips.current && Date.now() - lastLoad.current > 60_000) {
+      lastLoad.current = Date.now();
+      seenClips.current = liveClips;
+      void load(true);
+    } else if (seenClips.current < 0) seenClips.current = liveClips;
+  }, [liveClips, busy]);
 
   const ranks = useMemo(() => (usage ? rankPeople(usage, period, withAdmins) : []), [usage, period, withAdmins]);
 
@@ -91,7 +108,7 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
 
   return (
     <div className="space-y-12">
-      {usage.apiBlocked && <RulesHelp feature="การนับ API" />}
+      {(usage.apiBlocked || site?.liveBlocked) && <RulesHelp feature="ตัวเลขสด" />}
       <section>
         <div className="flex flex-wrap gap-x-14 gap-y-6">
           {[
@@ -100,6 +117,12 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
             [sums.clips.toLocaleString(), 'เสียงที่สร้างทั้งหมด'],
             [sums.activeToday.toLocaleString(), 'คนที่ใช้วันนี้'],
             [sums.today[1].toLocaleString(), 'ตัวอักษรที่สร้างวันนี้'],
+            ...(live
+              ? [
+                  [live.views.toLocaleString(), 'คนเข้าชมเว็บทั้งหมด'],
+                  [(live.viewDays[liveDay()] || 0).toLocaleString(), 'คนเข้าชมวันนี้'],
+                ]
+              : []),
           ].map(([n, label]) => (
             <div key={label}>
               <p className="text-4xl sm:text-5xl font-bold tabular-nums leading-tight">{n}</p>

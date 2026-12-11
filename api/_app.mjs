@@ -738,6 +738,56 @@ async function voiceFile(key, docsUrl) {
   if (!m) return { status: 404 };
   return { status: 200, mime: m[1], data: Buffer.from(url.slice(m[0].length), "base64") };
 }
+var num = (v) => Number(v?.integerValue ?? v?.doubleValue ?? 0);
+var nums = (v) => Object.fromEntries(Object.entries(v?.mapValue?.fields || {}).map(([k, x]) => [k, num(x)]));
+var liveHit = null;
+async function liveNumbers(docsUrl) {
+  if (liveHit && Date.now() - liveHit.at < 1e4) return liveHit.live;
+  const { status, fields } = await getDoc(`${docsUrl}/live/site`);
+  if (status === 200) {
+    const f = fields;
+    liveHit = {
+      live: { users: num(f.users), clips: num(f.clips), chars: num(f.chars), views: num(f.views), days: nums(f.days), viewDays: nums(f.viewDays) },
+      at: Date.now()
+    };
+  } else if (status === 404 || status === 403) liveHit = { live: null, at: Date.now() };
+  return liveHit?.live;
+}
+function liveDay(at = Date.now()) {
+  const t = new Date(at + 7 * 36e5);
+  return `${t.getUTCFullYear()}-${t.getUTCMonth() + 1}-${t.getUTCDate()}`;
+}
+var seen = /* @__PURE__ */ new Map();
+var visitTimes = [];
+async function addVisit(ip, docsUrl) {
+  const now = Date.now();
+  if (now - (seen.get(ip) || 0) < 3e5) return;
+  visitTimes = visitTimes.filter((t) => now - t < 6e4);
+  if (visitTimes.length >= 120) return;
+  visitTimes.push(now);
+  if (seen.size > 2e4) seen.clear();
+  seen.set(ip, now);
+  const one = { integerValue: "1" };
+  await fetch(`${docsUrl}:commit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(4e3),
+    body: JSON.stringify({
+      writes: [
+        {
+          update: { name: `${docsUrl.slice(docsUrl.indexOf("projects/"))}/live/site`, fields: {} },
+          updateMask: { fieldPaths: [] },
+          updateTransforms: [
+            { fieldPath: "views", increment: one },
+            { fieldPath: `viewDays.\`${liveDay()}\``, increment: one }
+          ],
+          currentDocument: { exists: true }
+        }
+      ]
+    })
+  }).catch(() => {
+  });
+}
 
 // src/site/legal.ts
 var TERMS = `zgen \u0E40\u0E1B\u0E47\u0E19\u0E40\u0E27\u0E47\u0E1A\u0E2A\u0E23\u0E49\u0E32\u0E07\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E1E\u0E39\u0E14\u0E08\u0E32\u0E01\u0E02\u0E49\u0E2D\u0E04\u0E27\u0E32\u0E21\u0E14\u0E49\u0E27\u0E22 AI \u0E40\u0E21\u0E37\u0E48\u0E2D\u0E40\u0E23\u0E34\u0E48\u0E21\u0E43\u0E0A\u0E49\u0E07\u0E32\u0E19 \u0E16\u0E37\u0E2D\u0E27\u0E48\u0E32\u0E04\u0E38\u0E13\u0E2D\u0E48\u0E32\u0E19\u0E41\u0E25\u0E30\u0E22\u0E2D\u0E21\u0E23\u0E31\u0E1A\u0E02\u0E49\u0E2D\u0E15\u0E01\u0E25\u0E07\u0E19\u0E35\u0E49
@@ -769,6 +819,7 @@ var PRIVACY = `\u0E2B\u0E19\u0E49\u0E32\u0E19\u0E35\u0E49\u0E2D\u0E18\u0E34\u0E1
 - **\u0E1A\u0E31\u0E0D\u0E0A\u0E35 Google** \u0E0A\u0E37\u0E48\u0E2D \u0E2D\u0E35\u0E40\u0E21\u0E25 \u0E41\u0E25\u0E30\u0E23\u0E39\u0E1B\u0E42\u0E1B\u0E23\u0E44\u0E1F\u0E25\u0E4C \u0E43\u0E0A\u0E49\u0E40\u0E1E\u0E37\u0E48\u0E2D\u0E40\u0E02\u0E49\u0E32\u0E2A\u0E39\u0E48\u0E23\u0E30\u0E1A\u0E1A
 - **\u0E02\u0E49\u0E2D\u0E04\u0E27\u0E32\u0E21\u0E17\u0E35\u0E48\u0E04\u0E38\u0E13\u0E19\u0E33\u0E21\u0E32\u0E2A\u0E23\u0E49\u0E32\u0E07\u0E40\u0E2A\u0E35\u0E22\u0E07** \u0E1E\u0E23\u0E49\u0E2D\u0E21\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E17\u0E35\u0E48\u0E40\u0E25\u0E37\u0E2D\u0E01 \u0E27\u0E31\u0E19\u0E40\u0E27\u0E25\u0E32 \u0E41\u0E25\u0E30\u0E08\u0E33\u0E19\u0E27\u0E19\u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23 \u0E40\u0E1E\u0E37\u0E48\u0E2D\u0E41\u0E2A\u0E14\u0E07\u0E43\u0E19\u0E2B\u0E19\u0E49\u0E32\u0E1B\u0E23\u0E30\u0E27\u0E31\u0E15\u0E34 \u0E14\u0E39\u0E41\u0E25\u0E23\u0E30\u0E1A\u0E1A \u0E41\u0E25\u0E30\u0E17\u0E33\u0E2A\u0E16\u0E34\u0E15\u0E34 \u0E1C\u0E39\u0E49\u0E14\u0E39\u0E41\u0E25\u0E40\u0E27\u0E47\u0E1A\u0E40\u0E1B\u0E34\u0E14\u0E14\u0E39\u0E44\u0E14\u0E49 \u0E08\u0E36\u0E07\u0E44\u0E21\u0E48\u0E04\u0E27\u0E23\u0E43\u0E2A\u0E48\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E25\u0E31\u0E1A\u0E2B\u0E23\u0E37\u0E2D\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E2A\u0E48\u0E27\u0E19\u0E15\u0E31\u0E27\u0E02\u0E2D\u0E07\u0E04\u0E19\u0E2D\u0E37\u0E48\u0E19
 - **\u0E01\u0E32\u0E23\u0E43\u0E0A\u0E49\u0E1C\u0E48\u0E32\u0E19 API** \u0E40\u0E01\u0E47\u0E1A\u0E08\u0E33\u0E19\u0E27\u0E19\u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23\u0E41\u0E25\u0E30\u0E27\u0E31\u0E19\u0E40\u0E27\u0E25\u0E32 \u0E44\u0E21\u0E48\u0E40\u0E01\u0E47\u0E1A\u0E02\u0E49\u0E2D\u0E04\u0E27\u0E32\u0E21
+- **\u0E08\u0E33\u0E19\u0E27\u0E19\u0E04\u0E19\u0E40\u0E02\u0E49\u0E32\u0E0A\u0E21** \u0E19\u0E31\u0E1A\u0E40\u0E1B\u0E47\u0E19\u0E22\u0E2D\u0E14\u0E23\u0E27\u0E21\u0E40\u0E17\u0E48\u0E32\u0E19\u0E31\u0E49\u0E19 \u0E44\u0E21\u0E48\u0E1A\u0E31\u0E19\u0E17\u0E36\u0E01\u0E44\u0E2D\u0E1E\u0E35
 - **\u0E02\u0E49\u0E2D\u0E04\u0E27\u0E32\u0E21\u0E17\u0E35\u0E48\u0E41\u0E08\u0E49\u0E07\u0E1B\u0E31\u0E0D\u0E2B\u0E32** \u0E40\u0E01\u0E47\u0E1A\u0E1E\u0E23\u0E49\u0E2D\u0E21\u0E2D\u0E35\u0E40\u0E21\u0E25\u0E02\u0E2D\u0E07\u0E04\u0E38\u0E13 \u0E40\u0E1E\u0E37\u0E48\u0E2D\u0E43\u0E2B\u0E49\u0E15\u0E2D\u0E1A\u0E01\u0E25\u0E31\u0E1A\u0E44\u0E14\u0E49
 
 ## \u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E17\u0E35\u0E48\u0E2D\u0E22\u0E39\u0E48\u0E43\u0E19\u0E40\u0E04\u0E23\u0E37\u0E48\u0E2D\u0E07\u0E02\u0E2D\u0E07\u0E04\u0E38\u0E13
@@ -790,6 +841,7 @@ var PRIVACY = `\u0E2B\u0E19\u0E49\u0E32\u0E19\u0E35\u0E49\u0E2D\u0E18\u0E34\u0E1
 \u0E04\u0E38\u0E13\u0E02\u0E2D\u0E14\u0E39 \u0E41\u0E01\u0E49\u0E44\u0E02 \u0E25\u0E1A \u0E02\u0E2D\u0E2A\u0E33\u0E40\u0E19\u0E32 \u0E2B\u0E23\u0E37\u0E2D\u0E04\u0E31\u0E14\u0E04\u0E49\u0E32\u0E19\u0E01\u0E32\u0E23\u0E43\u0E0A\u0E49\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E02\u0E2D\u0E07\u0E04\u0E38\u0E13\u0E44\u0E14\u0E49 \u0E15\u0E32\u0E21\u0E01\u0E0E\u0E2B\u0E21\u0E32\u0E22\u0E04\u0E38\u0E49\u0E21\u0E04\u0E23\u0E2D\u0E07\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E2A\u0E48\u0E27\u0E19\u0E1A\u0E38\u0E04\u0E04\u0E25 (PDPA) \u0E01\u0E14\u0E1B\u0E38\u0E48\u0E21\u0E41\u0E08\u0E49\u0E07\u0E1B\u0E31\u0E0D\u0E2B\u0E32\u0E43\u0E19\u0E40\u0E27\u0E47\u0E1A\u0E41\u0E25\u0E49\u0E27\u0E1A\u0E2D\u0E01\u0E40\u0E23\u0E32\u0E44\u0E14\u0E49\u0E40\u0E25\u0E22`;
 
 // src/site/content.ts
+var track = (voice, at) => ({ voice, at, sec: 0, peaks: "", name: "", url: "" });
 var COVER_SECTIONS = ["timeline", "usage", "jobs", "blocks", "faq", "closing"];
 var DEFAULT_SITE = {
   brand: { tabTitle: "zgen", name: "zgen", logo: "", theme: "dark" },
@@ -825,11 +877,15 @@ var DEFAULT_SITE = {
     consent: "\u0E40\u0E23\u0E34\u0E48\u0E21\u0E43\u0E0A\u0E49\u0E41\u0E2A\u0E14\u0E07\u0E27\u0E48\u0E32\u0E22\u0E2D\u0E21\u0E23\u0E31\u0E1A\u0E02\u0E49\u0E2D\u0E15\u0E01\u0E25\u0E07\u0E01\u0E32\u0E23\u0E43\u0E0A\u0E49\u0E07\u0E32\u0E19\u0E41\u0E25\u0E30\u0E19\u0E42\u0E22\u0E1A\u0E32\u0E22\u0E04\u0E27\u0E32\u0E21\u0E40\u0E1B\u0E47\u0E19\u0E2A\u0E48\u0E27\u0E19\u0E15\u0E31\u0E27",
     order: COVER_SECTIONS,
     showTimeline: true,
+    tracks: [track("builtin-liam", 0), track("builtin-saga", 2.6), track("builtin-bram", 1.1), track("builtin-atlas", 3.9), track("builtin-sabrina", 0.5), track("builtin-lucian", 3.1)],
     showUsage: true,
     usageTitle: "\u0E21\u0E35\u0E04\u0E19\u0E43\u0E0A\u0E49\u0E08\u0E23\u0E34\u0E07\u0E41\u0E25\u0E49\u0E27\u0E21\u0E32\u0E01\u0E01\u0E27\u0E48\u0E32",
     usageUnit: "\u0E04\u0E19",
+    exactUsers: true,
     showChars: true,
     charsLabel: "\u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23\u0E17\u0E35\u0E48\u0E2A\u0E23\u0E49\u0E32\u0E07\u0E17\u0E31\u0E49\u0E07\u0E2B\u0E21\u0E14",
+    showViews: true,
+    viewsLabel: "\u0E04\u0E19\u0E40\u0E02\u0E49\u0E32\u0E0A\u0E21\u0E40\u0E27\u0E47\u0E1A",
     clipsLabel: "\u0E2A\u0E23\u0E49\u0E32\u0E07\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E2A\u0E33\u0E40\u0E23\u0E47\u0E08\u0E44\u0E1B\u0E41\u0E25\u0E49\u0E27 {\u0E08\u0E33\u0E19\u0E27\u0E19} \u0E04\u0E23\u0E31\u0E49\u0E07",
     showGraph: true,
     showJobs: true,
@@ -926,6 +982,7 @@ var DEFAULT_SITE = {
 var NEW_ITEM = {
   nav: { page: "link", label: "\u0E40\u0E21\u0E19\u0E39\u0E43\u0E2B\u0E21\u0E48", show: true, url: "https://" },
   "footer.links": { label: "\u0E25\u0E34\u0E07\u0E01\u0E4C\u0E43\u0E2B\u0E21\u0E48", url: "/" },
+  "cover.tracks": track("builtin-liam", 0),
   "cover.jobs": { job: "\u0E07\u0E32\u0E19\u0E43\u0E2B\u0E21\u0E48", voice: "builtin-liam" },
   "cover.blocks": { title: "\u0E2B\u0E31\u0E27\u0E02\u0E49\u0E2D\u0E43\u0E2B\u0E21\u0E48", text: "", button: "", url: "" },
   "cover.faq": { q: "\u0E04\u0E33\u0E16\u0E32\u0E21\u0E43\u0E2B\u0E21\u0E48", a: "" },
@@ -970,6 +1027,7 @@ function mergeSite(raw) {
   L.longChars = between(L.longChars, 500, 5e4);
   if (site.brand.logo && !/^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(site.brand.logo)) site.brand.logo = "";
   if (site.brand.theme !== "light") site.brand.theme = "dark";
+  site.cover.tracks = site.cover.tracks.slice(0, 10).map((t) => ({ ...t, at: Math.min(10, Math.max(0, t.at)), sec: Math.min(30, Math.max(0, t.sec)) }));
   const order = [...new Set(site.cover.order.filter((s) => COVER_SECTIONS.includes(s)))];
   site.cover.order = [...order, ...COVER_SECTIONS.filter((s) => !order.includes(s))];
   return site;
@@ -1704,6 +1762,22 @@ function createApiApp() {
     }
     res.setHeader("Cache-Control", r.fresh ? "public, max-age=0, s-maxage=60, stale-while-revalidate=86400, stale-if-error=86400" : "public, max-age=0, s-maxage=30");
     res.json(r.info);
+  });
+  app.get("/api/live", async (_req, res) => {
+    const live = await liveNumbers(FIRESTORE_DOCS);
+    if (live === void 0) {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(503).json({ error: "\u0E10\u0E32\u0E19\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E44\u0E21\u0E48\u0E27\u0E48\u0E32\u0E07\u0E0A\u0E31\u0E48\u0E27\u0E04\u0E23\u0E32\u0E27" });
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=0, s-maxage=15, stale-while-revalidate=30");
+    res.json({ live });
+  });
+  app.post("/api/visit", async (req, res) => {
+    const ip = String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim();
+    await addVisit(ip, FIRESTORE_DOCS);
+    res.setHeader("Cache-Control", "no-store");
+    res.status(204).end();
   });
   app.get("/api/voice-file/:key", async (req, res) => {
     const check = checkSlidingWindowRateLimit(voiceFileBucket, Date.now(), 60);

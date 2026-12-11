@@ -1,21 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pause, Play } from 'lucide-react';
 import waves from '../data/sampleWaves.json';
-import { BUILTIN_VOICES } from '../utils/studioLogic';
+import { ALL_VOICES } from '../data/voices';
+import { resolveAudio } from '../services/voiceLibrary';
+import { useSite } from '../site/SiteContext';
 import { voiceColor } from '../utils/voiceColor';
 
 type Wave = { sec: number; peaks: number[] };
 const WAVES = waves as Record<string, Wave>;
-
-const LENGTH = 13; // วินาทีทั้งหมดบนไทม์ไลน์
-const TRACKS: Array<{ key: string; at: number }> = [
-  { key: 'liam', at: 0 },
-  { key: 'saga', at: 2.6 },
-  { key: 'bram', at: 1.1 },
-  { key: 'atlas', at: 3.9 },
-  { key: 'sabrina', at: 0.5 },
-  { key: 'lucian', at: 3.1 },
-];
 
 const Bars: React.FC<{ peaks: number[] }> = ({ peaks }) => (
   <svg viewBox={`0 0 ${peaks.length * 4} 100`} preserveAspectRatio="none" className="w-full h-full" aria-hidden="true">
@@ -29,67 +21,87 @@ const Bars: React.FC<{ peaks: number[] }> = ({ peaks }) => (
 export const CoverTimeline: React.FC = () => {
   const root = useRef<HTMLDivElement | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState('');
+  const [playing, setPlaying] = useState(-1);
+  const { cover, studio } = useSite();
+
+  const tracks = cover.tracks.flatMap((t) => {
+    const v = ALL_VOICES.find((x) => x.id === t.voice);
+    const stock = WAVES[t.voice.replace(/^builtin-/, '')];
+    const sec = t.sec || stock?.sec || 0;
+    const peaks = t.peaks ? t.peaks.split(',').map(Number) : stock?.peaks || [];
+    const name = studio.voiceEdits.find((e) => e.id === t.voice)?.name || t.name || v?.name || '';
+    const url = t.url || v?.previewUrl || '';
+    return sec > 0 && name && url ? [{ id: t.voice, at: t.at, sec, peaks, name, url }] : [];
+  });
+  // วินาทีทั้งหมดบนไทม์ไลน์ พอดีกับเสียงที่จบช้าสุด
+  const LENGTH = Math.max(6, Math.ceil(Math.max(0, ...tracks.map((t) => t.at + t.sec))));
+  const tickEvery = LENGTH > 16 ? 4 : 2;
+  const current = tracks[playing];
+  const startAt = current?.at ?? -1;
 
   // เข็มเดินเองตอนว่าง และเดินตามเสียงจริงตอนเล่น (เขียนลง CSS ตรงๆ ไม่ต้อง render ใหม่ทุกเฟรม)
   useEffect(() => {
     const el = root.current;
     if (!el) return;
-    const track = TRACKS.find((t) => t.key === playing);
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!track && still) {
+    if (startAt < 0 && still) {
       el.style.setProperty('--t', String(LENGTH));
       return;
     }
     let frame = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const t = track ? track.at + (audio.current?.currentTime || 0) : ((now - start) / 1000) % (LENGTH + 1.5);
+      const t = startAt >= 0 ? startAt + (audio.current?.currentTime || 0) : ((now - start) / 1000) % (LENGTH + 1.5);
       el.style.setProperty('--t', Math.min(t, LENGTH).toFixed(3));
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing]);
+  }, [startAt, LENGTH]);
 
   useEffect(() => () => audio.current?.pause(), []);
 
-  const toggle = (key: string) => {
+  const toggle = (i: number) => {
     audio.current?.pause();
-    if (playing === key) {
-      setPlaying('');
+    if (playing === i) {
+      setPlaying(-1);
       return;
     }
-    const voice = BUILTIN_VOICES.find((v) => v.id === `builtin-${key}`);
-    const el = new Audio(voice?.previewUrl);
+    const el = new Audio();
     audio.current = el;
-    el.onended = () => audio.current === el && setPlaying('');
-    el.onerror = () => audio.current === el && setPlaying('');
-    setPlaying(key);
-    el.play().catch(() => setPlaying(''));
+    const stop = () => audio.current === el && setPlaying(-1);
+    el.onended = stop;
+    el.onerror = stop;
+    setPlaying(i);
+    resolveAudio(tracks[i].url)
+      .then((src) => {
+        if (audio.current !== el) return;
+        el.src = src;
+        return el.play();
+      })
+      .catch(stop);
   };
+
+  if (!tracks.length) return null;
 
   return (
     <div ref={root} className="relative select-none" style={{ ['--t' as string]: 0 }}>
-      <div className="flex justify-between text-[13px] text-zinc-500 tabular-nums pb-2" aria-hidden="true">
-        {[0, 2, 4, 6, 8, 10, 12].map((s) => (
-          <span key={s} className="border-l border-zinc-700 pl-1.5" style={{ width: `${100 / 6.5}%` }}>
+      <div className="flex overflow-hidden text-[13px] text-zinc-500 tabular-nums pb-2" aria-hidden="true">
+        {Array.from({ length: Math.ceil(LENGTH / tickEvery) }, (_, i) => i * tickEvery).map((s) => (
+          <span key={s} className="shrink-0 border-l border-zinc-700 pl-1.5" style={{ width: `${(tickEvery / LENGTH) * 100}%` }}>
             0:{String(s).padStart(2, '0')}
           </span>
         ))}
       </div>
 
       <div className="relative space-y-1.5 sm:space-y-2">
-        {TRACKS.map(({ key, at }) => {
-          const { sec, peaks } = WAVES[key];
-          const id = `builtin-${key}`;
-          const voice = BUILTIN_VOICES.find((v) => v.id === id);
+        {tracks.map(({ id, at, sec, peaks, name }, i) => {
           const color = voiceColor(id);
-          const on = playing === key;
+          const on = playing === i;
           const label = (
-            <span className="flex items-center gap-2 pl-3 sm:pl-4 pr-3 shrink-0 w-[104px] sm:w-[150px] text-[#000]">
+            <span className="flex items-center gap-2 pl-3 sm:pl-4 pr-3 shrink-0 max-w-full w-[104px] sm:w-[150px] text-[#000]">
               {on ? <Pause className="w-4 h-4 fill-current shrink-0" /> : <Play className="w-4 h-4 fill-current shrink-0" />}
-              <span className="text-[15px] sm:text-lg font-semibold truncate">{voice?.name}</span>
+              <span className="text-[15px] sm:text-lg font-semibold truncate">{name}</span>
             </span>
           );
           const body = (
@@ -101,13 +113,13 @@ export const CoverTimeline: React.FC = () => {
             </>
           );
           return (
-            <div key={key} className="relative h-11 sm:h-[54px]">
+            <div key={`${id}-${i}`} className="relative h-11 sm:h-[54px]">
               <button
                 type="button"
-                onClick={() => toggle(key)}
-                aria-label={`${on ? 'หยุด' : 'ฟัง'}เสียง ${voice?.name}`}
+                onClick={() => toggle(i)}
+                aria-label={`${on ? 'หยุด' : 'ฟัง'}เสียง ${name}`}
                 className="absolute inset-y-0 rounded-lg overflow-hidden cursor-pointer transition-opacity duration-300 group"
-                style={{ left: `${(at / LENGTH) * 100}%`, width: `${(sec / LENGTH) * 100}%`, opacity: playing && !on ? 0.3 : 1 }}
+                style={{ left: `${(at / LENGTH) * 100}%`, width: `${(sec / LENGTH) * 100}%`, opacity: playing >= 0 && !on ? 0.3 : 1 }}
               >
                 <span
                   className="absolute inset-0 flex items-center opacity-[var(--wait,0.45)] group-hover:opacity-80 transition-opacity"

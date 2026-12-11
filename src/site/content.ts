@@ -27,6 +27,16 @@ export interface InfoPage {
   title: string;
   body: string;
 }
+/** เสียง 1 แถวในไทม์ไลน์หน้าปก sec/peaks ว่าง = ใช้คลื่นที่มากับเว็บ name/url ใช้กับเสียงในคลัง */
+export interface CoverTrack {
+  voice: string;
+  at: number;
+  sec: number;
+  peaks: string;
+  name: string;
+  url: string;
+}
+const track = (voice: string, at: number): CoverTrack => ({ voice, at, sec: 0, peaks: '', name: '', url: '' });
 export interface VoiceEdit {
   id: string;
   name: string;
@@ -69,11 +79,15 @@ export const DEFAULT_SITE = {
     consent: 'เริ่มใช้แสดงว่ายอมรับข้อตกลงการใช้งานและนโยบายความเป็นส่วนตัว',
     order: COVER_SECTIONS,
     showTimeline: true,
+    tracks: [track('builtin-liam', 0), track('builtin-saga', 2.6), track('builtin-bram', 1.1), track('builtin-atlas', 3.9), track('builtin-sabrina', 0.5), track('builtin-lucian', 3.1)],
     showUsage: true,
     usageTitle: 'มีคนใช้จริงแล้วมากกว่า',
     usageUnit: 'คน',
+    exactUsers: true,
     showChars: true,
     charsLabel: 'ตัวอักษรที่สร้างทั้งหมด',
+    showViews: true,
+    viewsLabel: 'คนเข้าชมเว็บ',
     clipsLabel: 'สร้างเสียงสำเร็จไปแล้ว {จำนวน} ครั้ง',
     showGraph: true,
     showJobs: true,
@@ -174,6 +188,7 @@ export type Site = typeof DEFAULT_SITE;
 export const NEW_ITEM: Record<string, unknown> = {
   nav: { page: 'link', label: 'เมนูใหม่', show: true, url: 'https://' },
   'footer.links': { label: 'ลิงก์ใหม่', url: '/' },
+  'cover.tracks': track('builtin-liam', 0),
   'cover.jobs': { job: 'งานใหม่', voice: 'builtin-liam' },
   'cover.blocks': { title: 'หัวข้อใหม่', text: '', button: '', url: '' },
   'cover.faq': { q: 'คำถามใหม่', a: '' },
@@ -229,6 +244,9 @@ export function mergeSite(raw: unknown): Site {
   L.longChars = between(L.longChars, 500, 50_000);
   if (site.brand.logo && !/^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(site.brand.logo)) site.brand.logo = '';
   if (site.brand.theme !== 'light') site.brand.theme = 'dark';
+  site.cover.tracks = site.cover.tracks
+    .slice(0, 10)
+    .map((t) => ({ ...t, at: Math.min(10, Math.max(0, t.at)), sec: Math.min(30, Math.max(0, t.sec)) }));
   const order = [...new Set(site.cover.order.filter((s) => COVER_SECTIONS.includes(s)))];
   site.cover.order = [...order, ...COVER_SECTIONS.filter((s) => !order.includes(s))];
   return site;

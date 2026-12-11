@@ -15,6 +15,7 @@ import {
   fetchEnabledModels,
   fetchSystemConfig,
 } from './services/firestoreService';
+import { countVisit } from './services/live';
 import { publicInfo } from './services/publicInfo';
 import { clearQueue } from './services/queue';
 import { previewPage, useSite } from './site/SiteContext';
@@ -71,6 +72,7 @@ export default function App() {
 
   useEffect(() => {
     void loadConfig(false);
+    if (!previewPage) countVisit();
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         setUser(null);

@@ -62,3 +62,63 @@ export async function voiceFile(
   if (!m) return { status: 404 };
   return { status: 200, mime: m[1], data: Buffer.from(url.slice(m[0].length), 'base64') };
 }
+
+// --- ตัวเลขสด (live/site) ---
+type Value = { integerValue?: string; doubleValue?: number; mapValue?: { fields?: Record<string, Value> } };
+const num = (v?: Value) => Number(v?.integerValue ?? v?.doubleValue ?? 0);
+const nums = (v?: Value) => Object.fromEntries(Object.entries(v?.mapValue?.fields || {}).map(([k, x]) => [k, num(x)]));
+
+let liveHit: { live: Record<string, unknown> | null; at: number } | null = null;
+
+/** คืน undefined ถ้าอ่านไม่ได้เลย null ถ้ายังไม่มีตัวเลข */
+export async function liveNumbers(docsUrl: string): Promise<Record<string, unknown> | null | undefined> {
+  if (liveHit && Date.now() - liveHit.at < 10_000) return liveHit.live;
+  const { status, fields } = await getDoc(`${docsUrl}/live/site`);
+  if (status === 200) {
+    const f = fields as unknown as Record<string, Value>;
+    liveHit = {
+      live: { users: num(f.users), clips: num(f.clips), chars: num(f.chars), views: num(f.views), days: nums(f.days), viewDays: nums(f.viewDays) },
+      at: Date.now(),
+    };
+  } else if (status === 404 || status === 403) liveHit = { live: null, at: Date.now() };
+  return liveHit?.live;
+}
+
+/** ต้องตรงกับ today() ใน firestore.rules และ liveDay ใน src/services/live.ts */
+export function liveDay(at = Date.now()): string {
+  const t = new Date(at + 7 * 3_600_000);
+  return `${t.getUTCFullYear()}-${t.getUTCMonth() + 1}-${t.getUTCDate()}`;
+}
+
+const seen = new Map<string, number>();
+let visitTimes: number[] = [];
+
+/** นับคนเข้าชม 1 คน กันกดรัว: ไอพีเดียวกันนับได้ 5 นาทีละครั้ง (จำในแรม ไม่บันทึกไอพี) */
+export async function addVisit(ip: string, docsUrl: string): Promise<void> {
+  const now = Date.now();
+  if (now - (seen.get(ip) || 0) < 300_000) return;
+  visitTimes = visitTimes.filter((t) => now - t < 60_000);
+  if (visitTimes.length >= 120) return;
+  visitTimes.push(now);
+  if (seen.size > 20_000) seen.clear();
+  seen.set(ip, now);
+  const one = { integerValue: '1' };
+  await fetch(`${docsUrl}:commit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(4000),
+    body: JSON.stringify({
+      writes: [
+        {
+          update: { name: `${docsUrl.slice(docsUrl.indexOf('projects/'))}/live/site`, fields: {} },
+          updateMask: { fieldPaths: [] },
+          updateTransforms: [
+            { fieldPath: 'views', increment: one },
+            { fieldPath: `viewDays.\`${liveDay()}\``, increment: one },
+          ],
+          currentDocument: { exists: true },
+        },
+      ],
+    }),
+  }).catch(() => {});
+}

@@ -351,6 +351,41 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ตัวเลขสดบนหน้าปก: ใครๆ อ่านได้ บวกได้ทีละ 1 แอดมินตั้งใหม่ได้
+    match /live/{id} {
+      function today() {
+        let t = request.time + duration.value(7, 'h');
+        return string(t.year()) + '-' + string(t.month()) + '-' + string(t.day());
+      }
+      function onlyChanged(fields) {
+        return incoming().diff(existing()).affectedKeys().hasOnly(fields);
+      }
+      function plusOneToday(field) {
+        let k = today();
+        return incoming()[field].diff(existing()[field]).affectedKeys().hasOnly([k])
+          && incoming()[field][k] == existing()[field].get(k, 0) + 1;
+      }
+      function validLive() {
+        return incoming().keys().hasOnly(['users', 'clips', 'chars', 'views', 'days', 'viewDays'])
+          && incoming().users is int && incoming().clips is int && incoming().chars is int && incoming().views is int
+          && incoming().days is map && incoming().days.size() <= 100
+          && incoming().viewDays is map && incoming().viewDays.size() <= 400;
+      }
+      allow get: if id == 'site';
+      allow list, delete: if false;
+      allow create: if id == 'site' && isAdmin() && validLive();
+      allow update: if id == 'site' && validLive() && (
+        isAdmin()
+        || (onlyChanged(['views', 'viewDays']) && incoming().views == existing().views + 1 && plusOneToday('viewDays'))
+        || (isVerifiedUser() && onlyChanged(['clips', 'chars', 'days'])
+          && incoming().clips == existing().clips + 1
+          && incoming().chars > existing().chars && incoming().chars <= existing().chars + 50000
+          && plusOneToday('days'))
+        || (isVerifiedUser() && onlyChanged(['users']) && incoming().users == existing().users + 1
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.createdAt > request.time - duration.value(2, 'm'))
+      );
+    }
+
     match /system/{docId} {
       allow get: if isValidId(docId) && docId == 'config';
       allow list: if false;

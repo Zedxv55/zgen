@@ -46,6 +46,13 @@ export const AdminVoices: React.FC<{ onError: (m: string) => void }> = ({ onErro
   const setSite = useSetSite();
   const crowned = (id: string) => site.studio.voiceEdits.some((e) => e.id === id && e.crown);
 
+  /** เสียงที่อยู่ในไทม์ไลน์หน้าปกเปลี่ยนหรือถูกลบ */
+  const saveTracks = async (tracks: typeof site.cover.tracks) => {
+    const next = { ...site, cover: { ...site.cover, tracks } };
+    setSite(next);
+    await saveSite(next).catch(() => {});
+  };
+
   /** มงกุฎเก็บในเนื้อหาเว็บ ที่เดียวกับเสียงอื่นๆ */
   const toggleCrown = async (v: SharedVoice) => {
     const rest = site.studio.voiceEdits.filter((e) => e.id !== v.id);
@@ -81,6 +88,7 @@ export const AdminVoices: React.FC<{ onError: (m: string) => void }> = ({ onErro
     });
     const previewUrl = await setPreview(v.id, res.audioBlob, v.previewUrl);
     setVoices((prev) => prev.map((x) => (x.id === v.id ? { ...x, previewUrl } : x)));
+    if (site.cover.tracks.some((t) => t.voice === v.id)) await saveTracks(site.cover.tracks.map((t) => (t.voice === v.id ? { ...t, url: previewUrl } : t)));
   };
 
   const addOne = async (file: Blob, name: string) => {
@@ -154,6 +162,7 @@ export const AdminVoices: React.FC<{ onError: (m: string) => void }> = ({ onErro
     if (!window.confirm(`ลบเสียง "${v.name}" ถาวร? ผู้ใช้จะเลือกเสียงนี้ไม่ได้อีก`)) return;
     try {
       await removeVoice(v);
+      if (site.cover.tracks.some((t) => t.voice === v.id)) await saveTracks(site.cover.tracks.filter((t) => t.voice !== v.id));
       setVoices((prev) => prev.filter((x) => x.id !== v.id));
     } catch {
       onError('ลบไม่สำเร็จ');

@@ -14,6 +14,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { bumpUser } from './live';
 import { isQuotaError } from './publicInfo';
 import { parseStats } from './siteStats';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -136,6 +137,7 @@ export async function ensureUserProfile(firebaseUser: User): Promise<UserProfile
 
   try {
     await setDoc(doc(db, 'users', firebaseUser.uid), newProfile);
+    void bumpUser();
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }

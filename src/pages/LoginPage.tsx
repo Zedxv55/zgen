@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, Pause, Play } from 'lucide-react';
 import { CoverTimeline } from '../components/CoverTimeline';
 import { ThemeButton } from '../components/ThemeButton';
@@ -6,6 +6,7 @@ import { Logo } from '../components/Logo';
 import { RichText, SiteFooter } from './InfoPage';
 import { safeUrl } from '../site/content';
 import { ALL_VOICE_COUNT, ALL_VOICES } from '../data/voices';
+import { lastDays, useLive, type Live } from '../services/live';
 import { moreThan, type SiteStats } from '../services/siteStats';
 import { useSite } from '../site/SiteContext';
 import { usePreview } from '../utils/usePreview';
@@ -28,10 +29,29 @@ const GoogleIcon = () => (
   </svg>
 );
 
+/** ตัวเลขที่วิ่งขึ้นเมื่อมีค่าใหม่ */
+const CountUp: React.FC<{ n: number }> = ({ n }) => {
+  const [shown, setShown] = useState(n);
+  const from = useRef(n);
+  useEffect(() => {
+    const start = from.current;
+    from.current = n;
+    if (start === n || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setShown(n);
+    const t0 = performance.now();
+    let frame = requestAnimationFrame(function step(t) {
+      const k = Math.min(1, (t - t0) / 900);
+      setShown(Math.round(start + (n - start) * (1 - (1 - k) ** 3)));
+      if (k < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [n]);
+  return <>{shown.toLocaleString()}</>;
+};
+
 /** ตัวเลขผู้ใช้จริงกับไทม์ไลน์การใช้งาน 14 วัน (นับจากฐานข้อมูล ดู services/siteStats.ts) */
-const Usage: React.FC<{ stats: SiteStats }> = ({ stats }) => {
+const Usage: React.FC<{ stats: SiteStats; live: Live | null }> = ({ stats, live }) => {
   const { cover } = useSite();
-  const floor = moreThan(stats.users);
+  const floor = cover.exactUsers ? 0 : moreThan(stats.users);
   const top = Math.max(...stats.days, 1);
   const dayOf = (i: number) => {
     const d = new Date(stats.at * 1000);
@@ -43,13 +63,19 @@ const Usage: React.FC<{ stats: SiteStats }> = ({ stats }) => {
       <div>
         <p className="text-xl sm:text-2xl text-zinc-300">{floor ? cover.usageTitle : cover.usageTitle.replace(/มากกว่า$/, '')}</p>
         <p className="font-bold leading-[1.15] tabular-nums whitespace-nowrap">
-          <span className="text-[clamp(96px,15vw,220px)]">{(floor || stats.users).toLocaleString()}</span>
+          <span className="text-[clamp(96px,15vw,220px)]"><CountUp n={floor || stats.users} /></span>
           <span className="text-4xl sm:text-5xl ml-4">{cover.usageUnit}</span>
         </p>
         {cover.showChars && stats.chars > 0 && (
           <p className="mt-2 text-xl sm:text-2xl text-zinc-300">
-            <span className="block font-bold text-white text-[clamp(44px,6vw,84px)] leading-[1.25] tabular-nums">{stats.chars.toLocaleString()}</span>
+            <span className="block font-bold text-white text-[clamp(44px,6vw,84px)] leading-[1.25] tabular-nums"><CountUp n={stats.chars} /></span>
             {cover.charsLabel}
+          </p>
+        )}
+        {cover.showViews && live && live.views > 0 && (
+          <p className="mt-2 text-xl sm:text-2xl text-zinc-300">
+            <span className="block font-bold text-white text-[clamp(44px,6vw,84px)] leading-[1.25] tabular-nums"><CountUp n={live.views} /></span>
+            {cover.viewsLabel}
           </p>
         )}
         {cover.clipsLabel && <p className="mt-2 text-lg text-zinc-400">{cover.clipsLabel.replace('{จำนวน}', stats.clips.toLocaleString())}</p>}
@@ -79,6 +105,9 @@ const Usage: React.FC<{ stats: SiteStats }> = ({ stats }) => {
 export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, announcement, stats }) => {
   const preview = usePreview();
   const { cover, brand } = useSite();
+  const live = useLive();
+  // ตัวเลขสดก่อน ถ้ายังไม่มีใช้ตัวเลขที่แอดมินนับไว้
+  const shown: SiteStats | null = live ? { users: live.users, clips: live.clips, chars: live.chars, days: lastDays(live.days), at: Date.now() / 1000 } : stats;
 
   const jobs = cover.jobs.flatMap((j) => {
     const v = ALL_VOICES.find((x) => x.id === j.voice);
@@ -91,7 +120,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, a
             <CoverTimeline />
           </section>
         ),
-    usage: cover.showUsage && stats && stats.users > 0 && <Usage stats={stats} />,
+    usage: cover.showUsage && shown && shown.users > 0 && <Usage stats={shown} live={live} />,
     jobs: cover.showJobs && jobs.length > 0 && (
         <section className="pt-20 sm:pt-28">
           <h2 className="px-5 sm:px-10 text-xl sm:text-2xl text-zinc-300 pb-5">{cover.jobsTitle}</h2>

@@ -55,6 +55,10 @@
 - ข้อมูลที่ทุกคนอ่านเหมือนกันให้ผ่าน `/api/site` ห้ามเพิ่มการอ่าน Firestore ที่ทำงานทุกครั้งที่เปิดหน้า
 - โควตาเต็มแล้วเว็บต้องยังเข้าใช้และสร้างเสียงได้ (`offlineProfile`) และห้ามแสดง error ดิบให้ผู้ใช้
 
+## 2.21 ตัวเลขสดและคนเข้าชม
+- Firestore `live/site` เก็บยอดรวม ผู้ใช้บวกได้ทีละ 1 ตามกฎ อ่านผ่าน `/api/live` (CDN 15 วินาที) หน้าปกถามทุก 20 วินาที แอดมินเปิดหน้าสรุปแล้วแก้ให้ตรงของจริง (`syncLive`)
+- คนเข้าชมนับผ่าน `/api/visit` วันละครั้งต่อเบราว์เซอร์ ไม่บันทึกไอพี กุญแจวัน (`liveDay`) มี 3 ที่ต้องตรงกัน: กฎ, `server/publicData.ts`, `src/services/live.ts`
+
 ## 2.2 Rate limit
 - ต่อผู้ใช้ `RATE_LIMIT_PER_MIN` (10) และรวมทั้งเว็บ `GLOBAL_RATE_LIMIT_PER_MIN` (10) ต่อนาที (`src/utils/studioLogic.ts`, `server.ts`, `functions/src/rateLimit.ts`)
 - ติดลิมิตตอบ HTTP 429 + `{ error, retryAfterSec }` + Header `Retry-After` หน้าเว็บนับถอยหลังแล้วเปิดปุ่มให้เองเมื่อครบเวลา

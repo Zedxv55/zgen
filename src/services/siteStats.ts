@@ -9,6 +9,8 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { isPermissionError } from './voiceLibrary';
+import { liveDay, syncLive } from './live';
 import { dayKey, totalChars, type Usage } from '../utils/usageMath';
 
 /**
@@ -28,6 +30,8 @@ export interface SiteStats {
   days: number[];
   /** เวลาที่นับ (วินาที) */
   at: number;
+  /** ตัวเลขสดยังใช้ไม่ได้ เพราะฐานข้อมูลยังไม่ได้อัปเดตกฎ */
+  liveBlocked?: boolean;
 }
 
 const DAYS = 14;
@@ -69,11 +73,26 @@ export async function refreshSiteStats(u: Usage, force = false): Promise<SiteSta
     return perDay.get(dayKey(d)) || 0;
   });
   const chars = totalChars(u);
-  if (!stale && old.chars === chars && old.clips === clips) return old;
+  // ตั้งตัวเลขสดให้ตรงของจริง เฉพาะเมื่อเพิ่งอ่านมา (ของเก่าจะทำให้ตัวเลขถอยหลัง)
+  const setLive = async (users?: number): Promise<boolean> => {
+    if (Date.now() - u.at > 20_000) return false;
+    const liveDays = Object.fromEntries(
+      Array.from({ length: DAYS }, (_, i) => {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        return [liveDay(d), perDay.get(dayKey(d)) || 0] as const;
+      }).filter(([, n]) => n > 0)
+    );
+    return syncLive({ users, clips, chars, days: liveDays }).then(
+      () => false,
+      (err) => isPermissionError(err)
+    );
+  };
+  if (!stale && old.chars === chars && old.clips === clips) return { ...old, liveBlocked: await setLive() };
   const users = stale ? (await getCountFromServer(query(collection(db, 'users')))).data().count : old.users;
   const stats: SiteStats = { users, clips, chars, days, at: stale ? Math.floor(Date.now() / 1000) : old.at };
   const updatedBy = JSON.stringify({ u: users, c: clips, d: days, t: stats.at, h: chars });
   if (snap.exists()) await updateDoc(ref, { updatedBy, updatedAt: serverTimestamp() });
   else await setDoc(ref, { allowSignups: true, announcement: '', updatedBy, updatedAt: serverTimestamp() });
-  return stats;
+  return { ...stats, liveBlocked: await setLive(stale ? users : undefined) };
 }

@@ -24,7 +24,7 @@ import {
 } from '../src/utils/studioLogic.js';
 import { API_KEY_PATTERN, checkApiKey, logApiUsage } from './apiKeys.js';
 import { API_VOICES, builtinReference, findApiVoice } from './apiVoices.js';
-import { publicInfo, VOICE_KEY, voiceFile } from './publicData.js';
+import { addVisit, liveNumbers, publicInfo, VOICE_KEY, voiceFile } from './publicData.js';
 import { getSite } from './siteConfig.js';
 import { freeVoicePreview, isFreeVoice, prepareFreeText, synthesizeFree } from './freeTts.js';
 import { DEFAULT_ENGINES, ENGINE_FREE, isValidEngine, openEngine, resolveVersion, sealEngine, type VersionDoc } from './versions.js';
@@ -354,6 +354,26 @@ export function createApiApp() {
     }
     res.setHeader('Cache-Control', r.fresh ? 'public, max-age=0, s-maxage=60, stale-while-revalidate=86400, stale-if-error=86400' : 'public, max-age=0, s-maxage=30');
     res.json(r.info);
+  });
+
+  // GET /api/live — ตัวเลขสดบนหน้าปก
+  app.get('/api/live', async (_req, res) => {
+    const live = await liveNumbers(FIRESTORE_DOCS);
+    if (live === undefined) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({ error: 'ฐานข้อมูลไม่ว่างชั่วคราว' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=15, stale-while-revalidate=30');
+    res.json({ live });
+  });
+
+  // POST /api/visit — นับคนเข้าชม
+  app.post('/api/visit', async (req, res) => {
+    const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
+    await addVisit(ip, FIRESTORE_DOCS);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(204).end();
   });
 
   // GET /api/voice-file/:key — ไฟล์เสียงในคลังของแอดมิน (ชื่อไม่ซ้ำและไม่เปลี่ยน จึงจำได้ตลอด)
