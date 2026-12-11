@@ -1,10 +1,10 @@
 import type { GenerationRecord } from '../types/studio';
-import { isAdminEmail } from './studioLogic';
+import { countChars, isAdminEmail } from './studioLogic';
 
 export interface PersonUsage {
   email: string;
   first: number;
-  /** วัน (YYYY-MM-DD) -> [ครั้ง, คำ] */
+  /** วัน (YYYY-MM-DD) -> [ครั้ง, ตัวอักษร] */
   days: Record<string, [number, number]>;
 }
 
@@ -13,19 +13,12 @@ export interface Usage {
   errors: Record<string, number>;
   recentErrors: Array<{ email: string; message: string; at: number }>;
   cursor: { s: number; n: number } | null;
+  /** อ่านการใช้ผ่าน API ถึงไหนแล้ว */
+  apiCursor: { s: number; n: number } | null;
+  /** อ่านการใช้ผ่าน API ไม่ได้ เพราะยังไม่ได้อัปเดตกฎฐานข้อมูล */
+  apiBlocked?: boolean;
   /** เวลาที่อ่านล่าสุด */
   at: number;
-}
-
-const segmenter = 'Segmenter' in Intl ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
-
-/** นับคำจริง ตัดคำภาษาไทยได้ ไม่นับแท็กอารมณ์ */
-export function countWords(text: string): number {
-  const clean = text.replace(/\[[a-z ]+\]/gi, ' ');
-  if (!segmenter) return clean.split(/\s+/).filter(Boolean).length;
-  let n = 0;
-  for (const s of segmenter.segment(clean)) if (s.isWordLike) n++;
-  return n;
 }
 
 export function dayKey(d: Date): string {
@@ -39,18 +32,23 @@ export function addRecord(u: Usage, g: Pick<GenerationRecord, 'uid' | 'userEmail
     u.recentErrors = [{ email: g.userEmail || '', message: g.error || '', at: when.getTime() }, ...u.recentErrors].slice(0, 20);
     return;
   }
-  const p = (u.people[g.uid] ||= { email: '', first: when.getTime(), days: {} });
-  if (g.userEmail) p.email = g.userEmail;
+  addUse(u, g.uid, countChars((g.text || '').trim()), when, g.userEmail);
+}
+
+/** นับการใช้สำเร็จ 1 ครั้ง ไม่ว่าจากหน้าเว็บหรือ API */
+export function addUse(u: Usage, uid: string, chars: number, when: Date, email?: string): void {
+  const p = (u.people[uid] ||= { email: '', first: when.getTime(), days: {} });
+  if (email) p.email = email;
   p.first = Math.min(p.first, when.getTime());
-  const d = (p.days[day] ||= [0, 0]);
+  const d = (p.days[dayKey(when)] ||= [0, 0]);
   d[0] += 1;
-  d[1] += countWords(g.text || '');
+  d[1] += chars;
 }
 
 export interface Rank {
   uid: string;
   email: string;
-  words: number;
+  chars: number;
   clips: number;
   /** จำนวนวันที่เข้ามาใช้ */
   activeDays: number;
@@ -58,7 +56,7 @@ export interface Rank {
   sinceDays: number;
 }
 
-/** จัดอันดับตามจำนวนคำ days = ย้อนหลังกี่วัน (0 = ทั้งหมด) */
+/** จัดอันดับตามจำนวนตัวอักษร days = ย้อนหลังกี่วัน (0 = ทั้งหมด) */
 export function rankPeople(u: Usage, days: number, includeAdmins: boolean, now = new Date()): Rank[] {
   const from = new Date(now);
   from.setDate(from.getDate() - days + 1);
@@ -70,14 +68,14 @@ export function rankPeople(u: Usage, days: number, includeAdmins: boolean, now =
       return {
         uid,
         email: p.email,
-        words: used.reduce((a, [, v]) => a + v[1], 0),
+        chars: used.reduce((a, [, v]) => a + v[1], 0),
         clips: used.reduce((a, [, v]) => a + v[0], 0),
         activeDays: used.length,
         sinceDays: Math.max(1, Math.ceil((now.getTime() - p.first) / 86_400_000)),
       };
     })
     .filter((r) => r.clips > 0)
-    .sort((a, b) => b.words - a.words || b.clips - a.clips);
+    .sort((a, b) => b.chars - a.chars || b.clips - a.clips);
 }
 
 /** อีเมลแบบให้คนนอกดู: เห็นแค่ 2 ตัวหน้า ความยาวจุดเท่ากันทุกคน */

@@ -64,13 +64,23 @@ export async function refreshSiteStats(force = false): Promise<SiteStats | null>
     d.setDate(d.getDate() - (DAYS - 1 - i));
     return Timestamp.fromDate(d);
   };
-  const [users, clips, ...days] = await Promise.all([
+  const [users, webClips, ...webDays] = await Promise.all([
     count(query(collection(db, 'users'))),
     count(query(gens, where('status', '==', 'success'))),
     ...Array.from({ length: DAYS }, (_, i) =>
       count(query(gens, where('createdAt', '>=', dayStart(i)), where('createdAt', '<', dayStart(i + 1))))
     ),
   ]);
+  // รวมการใช้ผ่าน API ถ้าอ่านได้
+  const api = collection(db, 'apiUsage');
+  const [apiClips, ...apiDays] = await Promise.all([
+    count(query(api)),
+    ...Array.from({ length: DAYS }, (_, i) =>
+      count(query(api, where('createdAt', '>=', dayStart(i)), where('createdAt', '<', dayStart(i + 1))))
+    ),
+  ]).catch(() => [0]);
+  const clips = webClips + apiClips;
+  const days = webDays.map((n, i) => n + (apiDays[i] || 0));
   const stats: SiteStats = { users, clips, days, at: Math.floor(Date.now() / 1000) };
   const updatedBy = JSON.stringify({ u: users, c: clips, d: days, t: stats.at });
   if (snap.exists()) await updateDoc(ref, { updatedBy, updatedAt: serverTimestamp() });

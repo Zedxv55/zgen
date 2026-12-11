@@ -233,7 +233,7 @@ export const AdminUsers: React.FC<{ onNotice: (m: string) => void; onError: (m: 
                 />
               </th>
               <th className="py-3 pr-4 font-medium">ผู้ใช้</th>
-              <th className="py-3 pr-4 font-medium text-right">คำที่สร้าง</th>
+              <th className="py-3 pr-4 font-medium text-right">ตัวอักษรที่สร้าง</th>
               <th className="py-3 pr-4 font-medium text-right">โทเค็น</th>
               <th className="py-3 pr-4 font-medium">สถานะ</th>
               <th className="py-3 pr-5 font-medium">สมัครเมื่อ</th>
@@ -257,7 +257,7 @@ export const AdminUsers: React.FC<{ onNotice: (m: string) => void; onError: (m: 
                   </button>
                   <span className="block truncate text-sm text-zinc-400">{u.email}</span>
                 </td>
-                <td className="py-2.5 pr-4 text-right tabular-nums">{(usage.get(u.uid)?.words || 0).toLocaleString()}</td>
+                <td className="py-2.5 pr-4 text-right tabular-nums">{(usage.get(u.uid)?.chars || 0).toLocaleString()}</td>
                 <td className="py-2.5 pr-4 text-right tabular-nums">{u.unlimited ? 'ไม่จำกัด' : u.tokenBalance.toLocaleString()}</td>
                 <td className="py-2.5 pr-4">{u.disabled ? <span className="text-red-300">ปิดบัญชี</span> : <span className="text-zinc-300">ใช้งานได้</span>}</td>
                 <td className="py-2.5 pr-5 text-zinc-400 whitespace-nowrap">{formatThaiDate(u.createdAt)}</td>
@@ -307,7 +307,7 @@ const UserPanel: React.FC<{
 
         <dl className="grid grid-cols-2 gap-x-4 gap-y-5">
           {[
-            ['คำที่สร้าง', (usage?.words || 0).toLocaleString()],
+            ['ตัวอักษรที่สร้าง', (usage?.chars || 0).toLocaleString()],
             ['จำนวนครั้ง', (usage?.clips || 0).toLocaleString()],
             ['ใช้มาแล้ว', usage ? `${usage.sinceDays} วัน` : 'ยังไม่เคยใช้'],
             ['วันที่เข้ามาใช้', usage ? `${usage.activeDays} วัน` : '-'],

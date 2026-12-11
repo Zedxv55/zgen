@@ -24,7 +24,7 @@ import {
   shouldRetryOpenRouterResponse,
   translateOpenRouterErrorToThai,
 } from '../src/utils/studioLogic.js';
-import { API_KEY_PATTERN, checkApiKey } from './apiKeys.js';
+import { API_KEY_PATTERN, checkApiKey, logApiUsage } from './apiKeys.js';
 import { API_VOICES, builtinReference, findApiVoice } from './apiVoices.js';
 import { freeVoicePreview, isFreeVoice, prepareFreeText, synthesizeFree } from './freeTts.js';
 import { DEFAULT_ENGINES, ENGINE_FREE, isValidEngine, openEngine, resolveVersion, sealEngine, type VersionDoc } from './versions.js';
@@ -615,13 +615,18 @@ export function createApiApp() {
             speed: safeSpeed,
           });
 
+      const id = `gen_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
+      if (authResult.type === 'apiKey') {
+        // รอให้บันทึกเสร็จก่อนตอบ เพราะ Vercel หยุดทำงานทันทีที่ตอบแล้ว
+        await logApiUsage(FIRESTORE_DOCS, { id, uid, keyHash: authResult.keyHash, model: targetModelKey, chars });
+      }
       if (format === 'audio') {
         res.setHeader('Content-Type', mimeType);
         res.end(buffer);
         return;
       }
       res.json({
-        id: `gen_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`,
+        id,
         audioBase64: buffer.toString('base64'),
         mimeType,
         byteLength: buffer.byteLength,

@@ -42,11 +42,11 @@ export async function drawPoster(ranks: Rank[], title: string, period: string): 
   text(title, 64, 280, 700, size, '#fff');
 
   const top = ranks.slice(0, 10);
-  const max = top[0]?.words || 1;
+  const max = top[0]?.chars || 1;
   const rowH = 92;
   top.forEach((r, i) => {
     const y = 340 + i * (rowH + 4);
-    const w = Math.max(96, (r.words / max) * 952);
+    const w = Math.max(96, (r.chars / max) * 952);
     const color = voiceColor(`rank-${i}-${r.uid}`);
     box(64, y, 952, rowH, 14, '#131315');
     box(64, y, w, rowH, 14, color);
@@ -58,7 +58,7 @@ export async function drawPoster(ranks: Rank[], title: string, period: string): 
       g.clip();
       text(String(i + 1), 112, y + 62, 700, 46, color, 'center');
       text(maskEmail(r.email), 184, y + 59, 500, 36, color);
-      text(`${r.words.toLocaleString()} คำ`, 992, y + 59, 700, 36, color, 'right');
+      text(`${r.chars.toLocaleString()} ตัวอักษร`, 992, y + 59, 700, 36, color, 'right');
       g.restore();
     };
     row('#000', 64, 64 + w);

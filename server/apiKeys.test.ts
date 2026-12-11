@@ -32,12 +32,17 @@ test('API: เรียกด้วยคีย์แล้วได้เสี
   const real = globalThis.fetch;
   process.env.OPENROUTER_API_KEY = 'sk-or-v1-test';
   let sent: any;
+  const logs: any[] = [];
   globalThis.fetch = (async (url: any, init?: any) => {
     const u = String(url);
     if (u.startsWith('http://127.0.0.1')) return real(url, init);
     if (u.includes('openrouter.ai')) {
       sent = JSON.parse(init.body);
       return new Response(Buffer.alloc(9000, 1), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    }
+    if (u.endsWith(':commit')) {
+      logs.push(JSON.parse(init.body).writes[0]);
+      return Response.json({});
     }
     if (u.endsWith(`/keyLookup/${HASH}`)) return Response.json({ fields: { uid: { stringValue: 'u1' } } });
     return new Response('{}', { status: 403 });
@@ -62,6 +67,11 @@ test('API: เรียกด้วยคีย์แล้วได้เสี
     assert.equal((await raw.arrayBuffer()).byteLength, 9000);
 
     assert.equal((await call('/generate', KEY, { text: 'x', voice: 'ไม่มีจริง' })).status, 400);
+    assert.equal(logs.length, 2); // นับเฉพาะที่สำเร็จ
+    assert.match(logs[0].update.name, /^projects\/.+\/documents\/apiUsage\/gen_/);
+    assert.equal(logs[0].update.fields.chars.integerValue, '6');
+    assert.equal(logs[0].update.fields.uid.stringValue, 'u1');
+    assert.ok(!JSON.stringify(logs).includes('สวัสดี'));
     assert.equal((await call('/me', KEY)).status, 200);
     assert.ok(((await (await call('/voices', KEY)).json()) as any).voices.length > 300);
     assert.equal((await call('/generate', `sk_studio_${'00'.repeat(24)}`, { text: 'x' })).status, 401);

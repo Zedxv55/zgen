@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Crown, ImageDown, RefreshCw } from 'lucide-react';
 import { refreshSiteStats, type SiteStats } from '../../services/siteStats';
 import { dayKey, loadUsage, maskEmail, rankPeople, type Usage } from '../../services/usage';
+import { RulesHelp } from './RulesHelp';
 import { drawPoster } from './poster';
 
 const PERIODS: Array<[number, string]> = [
@@ -47,31 +48,31 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
   const sums = useMemo(() => {
     const perDay = new Map<string, [number, number]>();
     let clips = 0;
-    let words = 0;
+    let chars = 0;
     Object.values(usage?.people || {}).forEach((p) =>
       Object.entries(p.days).forEach(([d, [c, w]]) => {
         const v = perDay.get(d) || [0, 0];
         perDay.set(d, [v[0] + c, v[1] + w]);
         clips += c;
-        words += w;
+        chars += w;
       })
     );
     const chart = Array.from({ length: CHART_DAYS }, (_, i) => {
       const d = new Date();
       d.setDate(d.getDate() - (CHART_DAYS - 1 - i));
-      return { d, words: perDay.get(dayKey(d))?.[1] || 0 };
+      return { d, chars: perDay.get(dayKey(d))?.[1] || 0 };
     });
     const today = dayKey(new Date());
     const activeToday = Object.values(usage?.people || {}).filter((p) => p.days[today]).length;
-    return { clips, words, chart, today: perDay.get(today) || [0, 0], activeToday };
+    return { clips, chars, chart, today: perDay.get(today) || [0, 0], activeToday };
   }, [usage]);
 
   if (!usage) {
     return <p className="py-16 text-center text-zinc-400">{reading ? `อ่านแล้ว ${reading.toLocaleString()} รายการ` : 'กำลังอ่านสถิติ'}</p>;
   }
 
-  const top = Math.max(...sums.chart.map((c) => c.words), 1);
-  const maxWords = ranks[0]?.words || 1;
+  const top = Math.max(...sums.chart.map((c) => c.chars), 1);
+  const maxChars = ranks[0]?.chars || 1;
   const periodName = PERIODS.find(([d]) => d === period)?.[1] || '';
 
   const download = async () => {
@@ -89,14 +90,15 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
 
   return (
     <div className="space-y-12">
+      {usage.apiBlocked && <RulesHelp feature="การนับ API" />}
       <section>
         <div className="flex flex-wrap gap-x-14 gap-y-6">
           {[
             [(site?.users ?? Object.keys(usage.people).length).toLocaleString(), 'คนสมัครทั้งหมด'],
-            [sums.words.toLocaleString(), 'คำที่สร้างทั้งหมด'],
+            [sums.chars.toLocaleString(), 'ตัวอักษรที่สร้างทั้งหมด'],
             [sums.clips.toLocaleString(), 'เสียงที่สร้างทั้งหมด'],
             [sums.activeToday.toLocaleString(), 'คนที่ใช้วันนี้'],
-            [sums.today[1].toLocaleString(), 'คำที่สร้างวันนี้'],
+            [sums.today[1].toLocaleString(), 'ตัวอักษรที่สร้างวันนี้'],
           ].map(([n, label]) => (
             <div key={label}>
               <p className="text-4xl sm:text-5xl font-bold tabular-nums leading-tight">{n}</p>
@@ -109,15 +111,15 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
             {sums.chart.map((c, i) => (
               <span
                 key={i}
-                title={`${c.d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}: ${c.words.toLocaleString()} คำ`}
+                title={`${c.d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}: ${c.chars.toLocaleString()} ตัวอักษร`}
                 className={`flex-1 rounded-t ${i === CHART_DAYS - 1 ? 'bg-white' : 'bg-zinc-600 hover:bg-zinc-400'}`}
-                style={{ height: `${Math.max(1.5, (c.words / top) * 100)}%` }}
+                style={{ height: `${Math.max(1.5, (c.chars / top) * 100)}%` }}
               />
             ))}
           </div>
           <figcaption className="flex justify-between border-t border-zinc-700 pt-2 text-sm text-zinc-400">
             <span>{CHART_DAYS} วันก่อน</span>
-            <span>คำที่สร้างต่อวัน สูงสุด {top.toLocaleString()}</span>
+            <span>ตัวอักษรต่อวัน สูงสุด {top.toLocaleString()}</span>
             <span>วันนี้</span>
           </figcaption>
         </figure>
@@ -178,7 +180,7 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
           <ol className="space-y-1.5">
             {ranks.slice(0, publicView ? 10 : shown).map((r, i) => (
               <li key={r.uid} className="relative rounded-xl bg-panel overflow-hidden">
-                <span aria-hidden="true" className={`absolute inset-y-0 left-0 ${i === 0 ? 'bg-white/25' : 'bg-white/[0.09]'}`} style={{ width: `${(r.words / maxWords) * 100}%` }} />
+                <span aria-hidden="true" className={`absolute inset-y-0 left-0 ${i === 0 ? 'bg-white/25' : 'bg-white/[0.09]'}`} style={{ width: `${(r.chars / maxChars) * 100}%` }} />
                 <div className="relative flex items-center gap-4 px-4 sm:px-5 py-3">
                   <span className="w-9 shrink-0 text-xl font-bold tabular-nums flex items-center justify-center">
                     {i === 0 ? <Crown className="w-6 h-6 fill-current text-gold" aria-label="อันดับ 1" /> : i + 1}
@@ -192,7 +194,7 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
                     )}
                   </span>
                   <span className="text-xl font-bold tabular-nums whitespace-nowrap">
-                    {r.words.toLocaleString()} <span className="text-[15px] font-normal text-zinc-300">คำ</span>
+                    {r.chars.toLocaleString()} <span className="text-[15px] font-normal text-zinc-300">ตัวอักษร</span>
                   </span>
                 </div>
               </li>

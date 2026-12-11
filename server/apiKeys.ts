@@ -43,3 +43,40 @@ export async function checkApiKey(
   cache.set(keyHash, { uid, until: now + CACHE_MS });
   return { ok: true, uid };
 }
+
+/**
+ * บันทึกการใช้ผ่าน API ให้แอดมินนับรวมได้ (ไม่เก็บข้อความ) กฎ Firestore ยอมให้เขียนเฉพาะคีย์ที่ยังใช้ได้
+ * บันทึกไม่สำเร็จก็ยังส่งเสียงให้ผู้ใช้ตามปกติ
+ */
+export async function logApiUsage(
+  docsUrl: string,
+  use: { id: string; uid: string; keyHash: string; model: string; chars: number }
+): Promise<void> {
+  try {
+    const res = await fetch(`${docsUrl}:commit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(2500),
+      body: JSON.stringify({
+        writes: [
+          {
+            update: {
+              name: `${docsUrl.slice(docsUrl.indexOf('projects/'))}/apiUsage/${use.id}`,
+              fields: {
+                uid: { stringValue: use.uid },
+                key: { stringValue: use.keyHash },
+                model: { stringValue: use.model },
+                chars: { integerValue: String(use.chars) },
+              },
+            },
+            updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }],
+            currentDocument: { exists: false },
+          },
+        ],
+      }),
+    });
+    if (!res.ok) console.error(`[api-usage] บันทึกไม่สำเร็จ HTTP ${res.status}`);
+  } catch (e) {
+    console.error(`[api-usage] ${e instanceof Error ? e.message : e}`);
+  }
+}

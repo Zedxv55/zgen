@@ -287,6 +287,35 @@ async function checkApiKey(keyHash, docsUrl, fetcher = fetch, now = Date.now()) 
   cache.set(keyHash, { uid, until: now + CACHE_MS });
   return { ok: true, uid };
 }
+async function logApiUsage(docsUrl, use) {
+  try {
+    const res = await fetch(`${docsUrl}:commit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(2500),
+      body: JSON.stringify({
+        writes: [
+          {
+            update: {
+              name: `${docsUrl.slice(docsUrl.indexOf("projects/"))}/apiUsage/${use.id}`,
+              fields: {
+                uid: { stringValue: use.uid },
+                key: { stringValue: use.keyHash },
+                model: { stringValue: use.model },
+                chars: { integerValue: String(use.chars) }
+              }
+            },
+            updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }],
+            currentDocument: { exists: false }
+          }
+        ]
+      })
+    });
+    if (!res.ok) console.error(`[api-usage] \u0E1A\u0E31\u0E19\u0E17\u0E36\u0E01\u0E44\u0E21\u0E48\u0E2A\u0E33\u0E40\u0E23\u0E47\u0E08 HTTP ${res.status}`);
+  } catch (e) {
+    console.error(`[api-usage] ${e instanceof Error ? e.message : e}`);
+  }
+}
 
 // server/apiVoices.ts
 import fs from "fs/promises";
@@ -1612,13 +1641,17 @@ function createApiApp() {
         referenceText: typeof referenceText === "string" ? referenceText : void 0,
         speed: safeSpeed
       });
+      const id = `gen_${Date.now().toString(36)}${crypto3.randomBytes(3).toString("hex")}`;
+      if (authResult.type === "apiKey") {
+        await logApiUsage(FIRESTORE_DOCS, { id, uid, keyHash: authResult.keyHash, model: targetModelKey, chars });
+      }
       if (format === "audio") {
         res.setHeader("Content-Type", mimeType);
         res.end(buffer);
         return;
       }
       res.json({
-        id: `gen_${Date.now().toString(36)}${crypto3.randomBytes(3).toString("hex")}`,
+        id,
         audioBase64: buffer.toString("base64"),
         mimeType,
         byteLength: buffer.byteLength,

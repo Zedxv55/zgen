@@ -307,6 +307,25 @@ service cloud.firestore {
       allow delete: if isAdmin() || isOwner(existing().uid);
     }
 
+    // การใช้ผ่าน API: เซิร์ฟเวอร์บันทึกแทนเจ้าของคีย์ ต้องรู้คีย์และคีย์ยังใช้ได้ แอดมินเท่านั้นที่อ่านได้
+    match /apiUsage/{useId} {
+      function usableKey(d) {
+        let l = get(/databases/$(database)/documents/keyLookup/$(d.key)).data;
+        let k = get(/databases/$(database)/documents/apiKeys/$(l.keyId)).data;
+        return l.uid == d.uid && k.uid == d.uid && k.keyHash == d.key && k.revoked == false;
+      }
+      allow read, delete: if isAdmin();
+      allow create: if isValidId(useId)
+        && incoming().keys().hasAll(['uid', 'key', 'model', 'chars', 'createdAt'])
+        && incoming().keys().hasOnly(['uid', 'key', 'model', 'chars', 'createdAt'])
+        && incoming().key is string && incoming().key.matches('^[a-f0-9]{64}$')
+        && incoming().model is string && incoming().model.size() <= 40
+        && incoming().chars is int && incoming().chars > 0 && incoming().chars <= 10000
+        && incoming().createdAt == request.time
+        && usableKey(incoming());
+      allow update: if false;
+    }
+
     match /system/{docId} {
       allow get: if isValidId(docId) && docId == 'config';
       allow list: if false;

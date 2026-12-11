@@ -2,18 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SITE, mergeSite } from '../site/content';
 import { findBestStart } from './bestClip';
-import { addRecord, countWords, maskEmail, rankPeople, type Usage } from './usageMath';
+import { addRecord, addUse, maskEmail, rankPeople, type Usage } from './usageMath';
 
-const blank = (): Usage => ({ people: {}, errors: {}, recentErrors: [], cursor: null, at: 0 });
+const blank = (): Usage => ({ people: {}, errors: {}, recentErrors: [], cursor: null, apiCursor: null, at: 0 });
 
-test('นับคำไทยได้ และไม่นับแท็กอารมณ์', () => {
-  assert.equal(countWords('[excited] hello world'), 2);
-  const n = countWords('วันนี้อากาศดีมาก');
-  assert.ok(n >= 3 && n <= 5, String(n));
-  assert.equal(countWords(''), 0);
-});
-
-test('จัดอันดับตามคำ ตามช่วงเวลา และไม่นับแอดมิน', () => {
+test('จัดอันดับตามตัวอักษร รวม API ตามช่วงเวลา และไม่นับแอดมิน', () => {
   const u = blank();
   const now = new Date(2026, 11, 11, 12);
   const at = (d: number) => new Date(2026, 11, d, 10);
@@ -21,12 +14,15 @@ test('จัดอันดับตามคำ ตามช่วงเวล�
   addRecord(u, g('a', 'aa@x.y', 'one two three'), at(1));
   addRecord(u, g('b', 'bb@x.y', 'one two'), at(11));
   addRecord(u, g('b', 'bb@x.y', 'fail', 'error'), at(11));
-  addRecord(u, g('z', 'zeetosit@gmail.com', 'a b c d e f g'), at(11));
-  assert.deepEqual(rankPeople(u, 0, false, now).map((r) => [r.uid, r.words]), [['a', 3], ['b', 2]]);
+  addRecord(u, g('z', 'zeetosit@gmail.com', 'a b c d e f g h i j'), at(11));
+  assert.deepEqual(rankPeople(u, 0, false, now).map((r) => [r.uid, r.chars]), [['a', 13], ['b', 7]]);
   assert.deepEqual(rankPeople(u, 1, false, now).map((r) => r.uid), ['b']);
   assert.equal(rankPeople(u, 0, true, now)[0].uid, 'z');
   assert.equal(rankPeople(u, 0, false, now)[0].sinceDays, 11);
   assert.equal(u.errors['2026-12-11'], 1);
+  addUse(u, 'b', 20, at(11));
+  const b = rankPeople(u, 0, false, now)[0];
+  assert.deepEqual([b.uid, b.chars, b.clips, b.email], ['b', 27, 2, 'bb@x.y']);
 });
 
 test('มุมมองโพสต์เห็นอีเมลแค่ 2 ตัวหน้า ความยาวเท่ากันทุกคน', () => {
