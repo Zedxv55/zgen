@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   type DocumentSnapshot,
   endAt,
@@ -25,7 +26,7 @@ import type { UserProfile } from '../../types/studio';
 
 const PAGE = 50;
 type Filter = 'all' | 'limited' | 'disabled';
-type Patch = Partial<Pick<UserProfile, 'disabled' | 'unlimited' | 'tokenBalance'>>;
+type Patch = Partial<Pick<UserProfile, 'disabled' | 'unlimited' | 'tokenBalance' | 'displayName'>>;
 
 const users = () => collection(db, 'users');
 
@@ -35,6 +36,27 @@ async function updateUsers(uids: string[], patch: Patch): Promise<void> {
     uids.slice(i, i + 400).forEach((uid) => batch.update(doc(db, 'users', uid), { ...patch, updatedAt: serverTimestamp() }));
     await batch.commit();
   }
+}
+
+/** ลบประวัติและคีย์ของคนนี้ (account = ลบบัญชีด้วย) คืนจำนวนรายการที่ลบ */
+async function wipeUser(uid: string, account: boolean): Promise<number> {
+  let n = 0;
+  for (const name of ['apiKeys', 'keyLookup', 'feedback', 'generations']) {
+    for (;;) {
+      const snap = await getDocs(query(collection(db, name), where('uid', '==', uid), limit(400))).catch((err) => {
+        // ฐานข้อมูลไม่ให้ค้นชุดนี้ (เช่น keyLookup) คีย์ใช้ไม่ได้อยู่แล้วเมื่อ apiKeys ถูกลบ
+        if (name === 'generations' || name === 'apiKeys') throw err;
+        return null;
+      });
+      if (!snap || snap.empty) break;
+      const b = writeBatch(db);
+      snap.docs.forEach((d) => b.delete(d.ref));
+      await b.commit();
+      n += snap.size;
+    }
+  }
+  if (account) await deleteDoc(doc(db, 'users', uid));
+  return n;
 }
 
 const btn = 'h-11 px-4 rounded-xl text-[15px] whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors';
@@ -270,7 +292,25 @@ export const AdminUsers: React.FC<{ onNotice: (m: string) => void; onError: (m: 
         )}
       </div>
 
-      {open && <UserPanel user={open} usage={usage.get(open.uid)} onClose={() => setOpen(null)} onApply={(patch, done) => apply([open.uid], patch, done)} />}
+      {open && <UserPanel
+          key={open.uid}
+          user={open}
+          usage={usage.get(open.uid)}
+          onClose={() => setOpen(null)}
+          onApply={(patch, done) => apply([open.uid], patch, done)}
+          onWipe={async (account) => {
+            try {
+              const n = await wipeUser(open.uid, account);
+              if (account) {
+                setRows((prev) => prev.filter((u) => u.uid !== open.uid));
+                setOpen(null);
+              }
+              onNotice(`${account ? 'ลบบัญชีแล้ว' : 'ลบประวัติแล้ว'} (${n.toLocaleString()} รายการ)`);
+            } catch {
+              onError('ลบไม่สำเร็จ ลองใหม่อีกครั้ง');
+            }
+          }}
+        />}
     </div>
   );
 };
@@ -280,7 +320,14 @@ const UserPanel: React.FC<{
   usage?: Rank;
   onClose: () => void;
   onApply: (patch: Patch, done: string) => Promise<void>;
-}> = ({ user, usage, onClose, onApply }) => {
+  onWipe: (account: boolean) => Promise<void>;
+}> = ({ user, usage, onClose, onApply, onWipe }) => {
+  const [wiping, setWiping] = useState(false);
+  const wipe = async (account: boolean) => {
+    setWiping(true);
+    await onWipe(account);
+    setWiping(false);
+  };
   const dialog = useRef<HTMLDialogElement | null>(null);
   const [amount, setAmount] = useState('1000');
   useEffect(() => dialog.current?.showModal(), []);
@@ -297,7 +344,16 @@ const UserPanel: React.FC<{
       <div className="p-6 space-y-7">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-2xl font-bold break-words">{user.displayName}</p>
+            <input
+              defaultValue={user.displayName}
+              maxLength={120}
+              aria-label="ชื่อผู้ใช้"
+              onBlur={(e) => {
+                const name = e.target.value.trim();
+                if (name && name !== user.displayName) void onApply({ displayName: name }, 'เปลี่ยนชื่อแล้ว');
+              }}
+              className="w-full text-2xl font-bold bg-transparent rounded-lg px-2 -mx-2 hover:bg-white/[0.06] focus:bg-black focus:outline-none"
+            />
             <p className="text-zinc-400 break-all">{user.email}</p>
           </div>
           <button type="button" aria-label="ปิด" onClick={() => dialog.current?.close()} className="w-11 h-11 -mr-2 grid place-items-center cursor-pointer">
@@ -343,6 +399,19 @@ const UserPanel: React.FC<{
         >
           {user.disabled ? 'เปิดบัญชี' : 'ปิดบัญชี'}
         </button>
+
+        <details className="border-t border-white/10 pt-4">
+          <summary className="cursor-pointer text-[15px] text-zinc-400">ลบข้อมูล</summary>
+          <div className="mt-3 space-y-2">
+            <button type="button" disabled={wiping} className={`${soft} w-full`} onClick={() => window.confirm(`ลบประวัติและคีย์ API ทั้งหมดของ ${user.email}? ย้อนกลับไม่ได้`) && void wipe(false)}>
+              ลบประวัติทั้งหมด
+            </button>
+            <button type="button" disabled={wiping} className={`${btn} w-full bg-red-500/20 text-red-200 hover:bg-red-500/35`} onClick={() => window.prompt(`ลบบัญชีและข้อมูลทั้งหมด ย้อนกลับไม่ได้ พิมพ์อีเมล ${user.email} เพื่อยืนยัน`) === user.email && void wipe(true)}>
+              ลบบัญชี
+            </button>
+            <p className="text-sm text-zinc-400">คนที่ถูกลบล็อกอินใหม่ได้ ถ้าไม่อยากให้ใช้อีก ให้กดปิดบัญชีแทน</p>
+          </div>
+        </details>
       </div>
     </dialog>
   );

@@ -44,6 +44,7 @@ test('API: เรียกด้วยคีย์แล้วได้เสี
       logs.push(JSON.parse(init.body).writes[0]);
       return Response.json({});
     }
+    if (u.endsWith('/site/content')) return Response.json({ fields: { json: { stringValue: JSON.stringify({ limits: { v1PerUser: 2 } }) } } });
     if (u.endsWith(`/keyLookup/${HASH}`)) return Response.json({ fields: { uid: { stringValue: 'u1' } } });
     return new Response('{}', { status: 403 });
   }) as typeof fetch;
@@ -72,6 +73,9 @@ test('API: เรียกด้วยคีย์แล้วได้เสี
     assert.equal(logs[0].update.fields.chars.integerValue, '6');
     assert.equal(logs[0].update.fields.uid.stringValue, 'u1');
     assert.ok(!JSON.stringify(logs).includes('สวัสดี'));
+    const limited = await call('/generate', KEY, { text: 'เกินที่แอดมินตั้ง' });
+    assert.equal(limited.status, 429);
+    assert.match(((await limited.json()) as any).error, /ครบ 2 ครั้ง/);
     assert.equal((await call('/me', KEY)).status, 200);
     assert.ok(((await (await call('/voices', KEY)).json()) as any).voices.length > 300);
     assert.equal((await call('/generate', `sk_studio_${'00'.repeat(24)}`, { text: 'x' })).status, 401);

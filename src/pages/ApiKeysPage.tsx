@@ -9,6 +9,7 @@ import {
   formatThaiDate,
   toggleApiKeyRevoked,
 } from '../services/firestoreService';
+import { useSite } from '../site/SiteContext';
 import { isAdminEmail } from '../utils/studioLogic';
 import type { ApiKeyRecord, UserProfile } from '../types/studio';
 
@@ -19,6 +20,7 @@ interface ApiKeysPageProps {
 }
 
 export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
+  const { api, limits } = useSite();
   const [keys, setKeys] = useState<ApiKeyRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [newKeyName, setNewKeyName] = useState('');
@@ -126,9 +128,9 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-white">API สำหรับ AI และระบบอัตโนมัติ</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-white">{api.title}</h1>
         <p className="text-sm text-zinc-400 mt-1">
-          สร้าง API Key ส่วนตัวเพื่อให้ AI Agent หรือสคริปต์เรียกเจนเสียงผ่าน REST API (จำกัด 10 ครั้ง/นาที)
+          {api.sub}
         </p>
       </div>
 
@@ -150,8 +152,8 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
         ))}
 
       <div className="bg-white text-black rounded-xl p-5 space-y-3">
-        <p className="font-bold">ให้ AI ใช้เสียงของเว็บ</p>
-        <p className="text-sm">คัดลอกข้อความนี้ไปวางในแชตกับ AI ได้เลย อย่าส่งคีย์ให้คนอื่น</p>
+        <p className="font-bold">{api.aiTitle}</p>
+        <p className="text-sm">{api.aiSub}</p>
         <code className="block rounded-lg bg-black/5 px-3 py-2.5 text-xs break-all">{aiPrompt}</code>
         <button
           type="button"
@@ -281,7 +283,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
             <code className="text-zinc-200">audioBase64</code>
           </p>
           <p className="text-xs text-zinc-400 leading-relaxed">
-            ลิมิต: คนละ 10 ครั้ง/นาที (zgen v1 รวมทั้งเว็บ 10 ครั้ง/นาที) ครั้งละไม่เกิน 2,000 ตัวอักษร ถ้าติดลิมิตจะได้{' '}
+            ลิมิต: zgen v1 คนละ {limits.v1PerUser} ครั้ง/นาที (รวมทั้งเว็บ {limits.v1Total}) zgen free คนละ {limits.freePerUser} ครั้ง/นาที ครั้งละไม่เกิน 2,000 ตัวอักษร ถ้าติดลิมิตจะได้{' '}
             <code className="text-brand-300">HTTP 429</code> พร้อม{' '}
             <code className="text-zinc-200">{`{ error, retryAfterSec }`}</code> และ Header{' '}
             <code className="text-zinc-200">Retry-After</code> ให้รอตามจำนวนวินาทีนั้นแล้วค่อยส่งใหม่

@@ -24,11 +24,11 @@ export const FREE_GLOBAL_RATE_LIMIT_PER_MIN = 60;
 export function rateLimitMessageThai(
   scope: 'user' | 'global',
   retryAfterSec: number,
-  globalLimit = GLOBAL_RATE_LIMIT_PER_MIN
+  limit = scope === 'global' ? GLOBAL_RATE_LIMIT_PER_MIN : RATE_LIMIT_PER_MIN
 ): string {
   return scope === 'global'
-    ? `ติดลิมิต: ตอนนี้มีการเจนเสียงพร้อมกันครบ ${globalLimit} ครั้งในนาทีนี้แล้ว กรุณารออีก ${retryAfterSec} วินาที แล้วค่อยเจนต่อ`
-    : `ติดลิมิต: คุณเจนครบ ${RATE_LIMIT_PER_MIN} ครั้งในนาทีนี้แล้ว กรุณารออีก ${retryAfterSec} วินาที แล้วค่อยเจนต่อ`;
+    ? `ติดลิมิต: ตอนนี้มีการเจนเสียงพร้อมกันครบ ${limit} ครั้งในนาทีนี้แล้ว กรุณารออีก ${retryAfterSec} วินาที แล้วค่อยเจนต่อ`
+    : `ติดลิมิต: คุณเจนครบ ${limit} ครั้งในนาทีนี้แล้ว กรุณารออีก ${retryAfterSec} วินาที แล้วค่อยเจนต่อ`;
 }
 export const CLONE_MIN_SEC = 10;
 export const CLONE_MAX_SEC = 60;

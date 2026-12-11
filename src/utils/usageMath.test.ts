@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SITE, mergeSite } from '../site/content';
+import { DEFAULT_SITE, mergeSite, safeUrl } from '../site/content';
 import { findBestStart } from './bestClip';
 import { addRecord, addUse, totalChars, maskEmail, rankPeople, type Usage } from './usageMath';
 
@@ -37,7 +37,7 @@ test('เนื้อหาเว็บที่เสียหรือไม�
   const s = mergeSite({ cover: { headline: 'ใหม่', sub: 5 }, plans: { items: [{ name: 'A', price: 'x', perks: ['p', 1] }] }, history: { keepMinutes: 99999 }, junk: 1 });
   assert.equal(s.cover.headline, 'ใหม่');
   assert.equal(s.cover.sub, DEFAULT_SITE.cover.sub);
-  assert.equal(s.plans.items[0].price, 39);
+  assert.equal(s.plans.items[0].price, 0);
   assert.equal(s.history.keepMinutes, 1440);
   assert.ok(!('junk' in s));
   assert.deepEqual(mergeSite({ studio: { hiddenVoices: ['x'] } }).studio.hiddenVoices, ['x']);
@@ -50,4 +50,19 @@ test('เลือกช่วงเสียงที่มีคนพูด �
   const start = findBestStart(x, rate, 20);
   assert.ok(start >= 24 && start <= 30, String(start));
   assert.equal(findBestStart(x.slice(0, 10 * rate), rate, 20), 0);
+});
+
+test('เมนูแบบเก่ายังใช้ได้ และค่าอันตรายถูกตัดทิ้ง', () => {
+  const old = mergeSite({ menu: { history: true, plans: false, api: true } });
+  assert.deepEqual(old.nav.filter((n) => n.show).map((n) => n.page), ['studio', 'history', 'api']);
+  const s = mergeSite({ brand: { logo: 'javascript:alert(1)' }, limits: { v1Total: 1e9, longChars: -5 }, cover: { order: ['faq', 'zzz', 'faq'] }, pages: [{ slug: 'a', title: 'A', body: 'x' }], nav: [] });
+  assert.equal(s.brand.logo, '');
+  assert.equal(s.limits.v1Total, 200);
+  assert.equal(s.limits.longChars, 500);
+  assert.equal(s.cover.order[0], 'faq');
+  assert.equal(new Set(s.cover.order).size, 6);
+  assert.deepEqual([s.pages.length, s.nav.length], [1, 0]);
+  for (const bad of ['javascript:alert(1)', '//evil.com', 'data:text/html,x', '']) assert.equal(safeUrl(bad), '');
+  for (const ok of ['/p/terms', 'https://a.b', 'mailto:a@b.c']) assert.equal(safeUrl(ok), ok);
+  assert.deepEqual(mergeSite(JSON.parse(JSON.stringify(DEFAULT_SITE))), DEFAULT_SITE);
 });

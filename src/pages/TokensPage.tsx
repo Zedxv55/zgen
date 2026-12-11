@@ -11,11 +11,11 @@ export const TokensPage: React.FC<{ user: UserProfile }> = ({ user }) => {
 
   return (
     <div className="space-y-14">
-      <section className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-        <h1 className="text-xl text-zinc-300 w-full">โทเค็นของคุณ</h1>
-        <p className="text-6xl sm:text-8xl font-bold tabular-nums leading-tight">{user.unlimited ? 'ไม่จำกัด' : user.tokenBalance.toLocaleString()}</p>
-        <p className="text-lg text-zinc-400">{user.unlimited ? 'ตอนนี้ใช้ได้ฟรีทุกอย่าง' : 'โทเค็น'}</p>
-      </section>
+      {plans.showBalance && <section className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+        <h1 className="text-xl text-zinc-300 w-full">{plans.balanceTitle}</h1>
+        <p className="text-6xl sm:text-8xl font-bold tabular-nums leading-tight">{user.unlimited ? plans.unlimited : user.tokenBalance.toLocaleString()}</p>
+        <p className="text-lg text-zinc-400">{user.unlimited ? plans.unlimitedNote : 'โทเค็น'}</p>
+      </section>}
 
       {show && plans.items.length > 0 && (
         <section>

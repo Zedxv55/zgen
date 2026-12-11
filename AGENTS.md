@@ -43,6 +43,12 @@
 - เขียนคลาสสีแบบธีมมืดอย่างเดียว ธีมสว่างสลับค่าตัวแปรสีใน `src/index.css` (`html.light`) ให้เอง
 - ใช้ `bg-panel`, `text-white`, `text-zinc-400` ฯลฯ ห้ามใส่ hex ตรงๆ ยกเว้นตัวหนังสือบนพื้นสีประจำเสียง (`text-[#000]` หรือครอบด้วย `on-color`)
 
+## 2.19 คิว บทยาว แจ้งปัญหา และเนื้อหาที่แอดมินแก้ได้
+- สร้างเสียงทุกครั้งผ่านคิว `src/services/queue.ts` (อยู่นอก React เปลี่ยนหน้าแล้วทำต่อ) บทยาวแบ่งด้วย `splitText` แล้วรวมด้วย `joinAudio` (`src/utils/longText.ts`) ติดลิมิต (429) รอแล้วทำต่อเอง
+- เพิ่มช่องที่แอดมินแก้ได้: ใส่ใน `DEFAULT_SITE` (`src/site/content.ts`) + ชื่อช่องใน `src/pages/admin/siteLabels.ts` ฟอร์มขึ้นเอง (`SiteForm.tsx`) เซิร์ฟเวอร์อ่านค่าเดียวกันผ่าน `server/siteConfig.ts` (ลิมิต ปิดปรับปรุง ปิด API)
+- ลิงก์ที่แอดมินใส่ต้องผ่าน `safeUrl` เสมอ หน้าที่เขียนเองอยู่ที่ `/p/<slug>`
+- แจ้งปัญหา: Firestore `feedback` ผู้ใช้อ่านของตัวเอง แอดมินตอบได้
+
 ## 2.2 Rate limit
 - ต่อผู้ใช้ `RATE_LIMIT_PER_MIN` (10) และรวมทั้งเว็บ `GLOBAL_RATE_LIMIT_PER_MIN` (10) ต่อนาที (`src/utils/studioLogic.ts`, `server.ts`, `functions/src/rateLimit.ts`)
 - ติดลิมิตตอบ HTTP 429 + `{ error, retryAfterSec }` + Header `Retry-After` หน้าเว็บนับถอยหลังแล้วเปิดปุ่มให้เองเมื่อครบเวลา

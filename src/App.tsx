@@ -5,6 +5,7 @@ import { Logo } from './components/Logo';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { auth, googleProvider } from './lib/firebase';
 import { ApiKeysPage } from './pages/ApiKeysPage';
+import { InfoPage } from './pages/InfoPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { LoginPage } from './pages/LoginPage';
 import { draftKey, StudioPage } from './pages/StudioPage';
@@ -14,6 +15,7 @@ import {
   fetchEnabledModels,
   fetchSystemConfig,
 } from './services/firestoreService';
+import { clearQueue } from './services/queue';
 import { previewPage, useSite } from './site/SiteContext';
 import { parseStats } from './services/siteStats';
 import type { AppPage, SystemConfig, TTSModel, UserProfile } from './types/studio';
@@ -119,6 +121,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     await signOut(auth);
+    clearQueue();
     setUser(null);
     handleNavigate('studio');
   };
@@ -128,6 +131,9 @@ export default function App() {
     if (user && text) localStorage.setItem(draftKey(user.uid), text);
     handleNavigate('studio');
   };
+
+  const info = /^\/p\/([a-z0-9-]+)/.exec(window.location.pathname)?.[1];
+  if (info || previewPage === 'page') return <InfoPage slug={info || ''} />;
 
   if (!authReady) {
     return (

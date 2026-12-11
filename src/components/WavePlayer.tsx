@@ -31,13 +31,14 @@ export const WavePlayer: React.FC<{ blob?: Blob; url: string; filename: string; 
   autoPlay,
 }) => {
   const audio = useRef<HTMLAudioElement | null>(null);
+  const wave = blob && blob.size < 5_000_000;
   const [peaks, setPeaks] = useState<number[]>([]);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
 
   useEffect(() => {
-    if (!blob) return;
+    if (!blob || !wave) return;
     let live = true;
     readPeaks(blob)
       .then((p) => live && setPeaks(p))
@@ -79,7 +80,7 @@ export const WavePlayer: React.FC<{ blob?: Blob; url: string; filename: string; 
       </button>
       <div className="relative flex-1 min-w-0 h-12 rounded-lg has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-white">
         <div className="absolute inset-0 flex items-center gap-px sm:gap-0.5" aria-hidden="true">
-          {blob ? (
+          {wave ? (
             Array.from({ length: BARS }, (_, i) => (
               <span
                 key={i}

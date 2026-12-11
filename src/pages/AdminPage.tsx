@@ -21,6 +21,10 @@ import {
 import { refreshSiteStats, type SiteStats } from '../services/siteStats';
 import { adminEngines, requestSpeechGeneration } from '../services/ttsClient';
 import type { ModelVoice, TTSModel, UserProfile } from '../types/studio';
+import { AdminInbox } from './admin/AdminInbox';
+import { AdminKeys } from './admin/AdminKeys';
+import { AdminWorks } from './admin/AdminWorks';
+import { AllVoices } from './admin/AllVoices';
 import { AdminSite } from './admin/AdminSite';
 import { AdminStats } from './admin/AdminStats';
 import { AdminUsers } from './admin/AdminUsers';
@@ -38,12 +42,15 @@ interface AdminPageProps {
   onSystemConfigChanged: () => void;
 }
 
-type AdminTab = 'stats' | 'site' | 'users' | 'voices' | 'models' | 'settings';
+type AdminTab = 'stats' | 'site' | 'users' | 'inbox' | 'works' | 'voices' | 'keys' | 'models' | 'settings';
 const TABS: Array<[AdminTab, string]> = [
   ['stats', 'สรุป'],
   ['site', 'หน้าเว็บ'],
   ['users', 'ผู้ใช้'],
-  ['voices', 'คลังเสียง'],
+  ['inbox', 'ข้อความ'],
+  ['works', 'งานที่สร้าง'],
+  ['voices', 'เสียง'],
+  ['keys', 'คีย์ API'],
   ['models', 'รุ่น zgen'],
   ['settings', 'ระบบ'],
 ];
@@ -720,9 +727,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {tab === 'site' && <AdminSite onNotice={flashNotice} onError={setError} />}
       {tab === 'users' && <AdminUsers onNotice={flashNotice} onError={setError} />}
 
+      {tab === 'inbox' && <AdminInbox onError={setError} />}
+      {tab === 'works' && <AdminWorks onNotice={flashNotice} onError={setError} />}
+      {tab === 'keys' && <AdminKeys onError={setError} />}
+
       {/* TAB: SHARED VOICE LIBRARY */}
       {tab === 'voices' && (
-        <AdminVoices onError={setError} />
+        <div className="space-y-14">
+          <AdminVoices onError={setError} />
+          <AllVoices onNotice={flashNotice} onError={setError} />
+        </div>
       )}
 
       {/* TAB 4: SYSTEM SETTINGS */}

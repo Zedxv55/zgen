@@ -6,14 +6,15 @@ import { type BrowserTab, VoiceBrowser } from '../components/VoiceBrowser';
 import { VoiceStage } from '../components/VoiceStage';
 import { WavePlayer } from '../components/WavePlayer';
 import { buildVoices, modelPool, type VoiceItem, type VoicePool } from '../data/voices';
-import { fetchUserGenerations, saveGenerationRecord } from '../services/firestoreService';
-import { deleteMyVoice, liveClips, myVoices, putClip } from '../services/localStore';
+import { fetchUserGenerations } from '../services/firestoreService';
+import { cancelJob, enqueue, retryJob, useQueue } from '../services/queue';
+import { deleteMyVoice, liveClips, myVoices } from '../services/localStore';
 import { listVoices, resolveAudio } from '../services/voiceLibrary';
 import { useSite } from '../site/SiteContext';
-import { RateLimitError, requestSpeechGeneration } from '../services/ttsClient';
 import type { SharedVoice, TTSModel, UserProfile, VoiceProfile } from '../types/studio';
 import { audioExtension, blobToDataUrl } from '../utils/audioUtils';
-import { canAffordGeneration, countChars, EMOTION_TAGS, isAdminEmail, publicModelName } from '../utils/studioLogic';
+import { canAffordGeneration, countChars, isAdminEmail, publicModelName } from '../utils/studioLogic';
+import { splitText } from '../utils/longText';
 import { useNow } from '../utils/useNow';
 import { usePreview } from '../utils/usePreview';
 import { voiceColor } from '../utils/voiceColor';
@@ -52,7 +53,6 @@ function whenLabel(d: Date): string {
     : d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
 }
 
-const KEEP_RESULTS = 8;
 export const draftKey = (uid: string) => `zgen:draft:${uid}`;
 const prefsKey = (uid: string) => `zgen:prefs:${uid}`;
 function loadPrefs(uid: string): Prefs {
@@ -121,21 +121,22 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
   const [shared, setShared] = useState<SharedVoice[]>([]);
   const [mine, setMine] = useState<VoiceProfile[]>([]);
   const [browser, setBrowser] = useState<BrowserTab | null>(null);
-  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
-  const [cooldown, setCooldown] = useState(0);
-  const [results, setResults] = useState<Clip[]>([]);
   const [past, setPast] = useState<Clip[]>([]);
-  const [justMade, setJustMade] = useState('');
+  const { jobs, finished } = useQueue();
+  const [openedAt] = useState(Date.now);
+  const waiting = jobs.some((j) => j.resumeAt > 0);
+  useNow(waiting ? 1000 : 60_000);
   const [panel, setPanel] = useState<'tune' | 'emotion' | null>(null);
 
   const preview = usePreview();
   const textarea = useRef<HTMLTextAreaElement | null>(null);
+  const queueBox = useRef<HTMLElement | null>(null);
   const references = useRef(new Map<string, string>());
 
   const model = models.find((m) => m.id === modelId) || models.find((m) => m.id === site.studio.defaultVersion) || models.find((m) => m.isDefault) || models[0];
   const pool: VoicePool = model ? modelPool(model) : 'studio';
-  const voices = useMemo(() => buildVoices(models, shared, mine, site.studio.hiddenVoices), [models, shared, mine, site.studio.hiddenVoices]);
+  const voices = useMemo(() => buildVoices(models, shared, mine, site.studio.hiddenVoices, site.studio.voiceEdits), [models, shared, mine, site.studio.hiddenVoices, site.studio.voiceEdits]);
   const shelfIds = pool === 'free' ? site.studio.shelfFree : site.studio.shelfV1;
   const poolVoices = voices.filter((v) => v.pool === pool);
   const voice =
@@ -188,11 +189,6 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     }
   }, [user.uid, text]);
   useEffect(() => {
-    if (cooldown <= 0) return;
-    const t = setTimeout(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
-    return () => clearTimeout(t);
-  }, [cooldown]);
-  useEffect(() => {
     try {
       const next: Prefs = { modelId, voice: voiceByPool, speed, pitch, favorites };
       localStorage.setItem(prefsKey(user.uid), JSON.stringify(next));
@@ -203,9 +199,13 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
 
   const chars = countChars(text);
   const maxChars = model?.maxChars || 2000;
-  const tooLong = chars > maxChars;
+  const longest = Math.max(maxChars, site.limits.longChars);
+  const tooLong = chars > longest;
+  const pieces = chars > maxChars && !tooLong ? splitText(text, 1500).length : 1;
+  const busy = jobs.some((j) => j.state !== 'fail');
+  const stopped = site.limits.stop && !isAdminEmail(user.email);
   const wrongLanguage = Boolean(voice && !voice.thai && /[ก-๙]/.test(text));
-  const canGenerate = Boolean(model && voice && text.trim() && !tooLong && !generating && cooldown === 0);
+  const canGenerate = Boolean(model && voice && text.trim() && !tooLong && !stopped);
 
   const pickVoice = (v: VoiceItem) => {
     preview.stop();
@@ -248,7 +248,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     return dataUrl;
   };
 
-  const generate = async () => {
+  const generate = () => {
     if (!canGenerate || !model || !voice) return;
     const afford = canAffordGeneration({
       unlimited: user.unlimited,
@@ -262,75 +262,30 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     }
     preview.stop();
     setError('');
-    setGenerating(true);
-    const input = text.trim();
-    const started = Date.now();
-    const record = {
+    const native = voice.nativeVoiceId && model.voices.some((x) => x.voiceId === voice.nativeVoiceId) ? voice.nativeVoiceId : undefined;
+    enqueue({
       uid: user.uid,
-      userEmail: user.email,
+      email: user.email,
       modelId: model.id,
       modelName: model.displayName,
-      text: input,
-      voice: voice.name.slice(0, 120),
-      isCloned: voice.kind === 'mine',
-    };
-    try {
-      const native =
-        voice.nativeVoiceId && model.voices.some((x) => x.voiceId === voice.nativeVoiceId)
-          ? voice.nativeVoiceId
-          : undefined;
-      const reference = pool === 'studio' && !native ? await referenceOf(voice) : undefined;
-      const res = await requestSpeechGeneration({
-        modelId: model.id,
-        text: input,
-        voice: pool === 'free' ? voice.id : native,
-        referenceAudioBase64: reference,
-        referenceText: reference ? voice.referenceText || undefined : undefined,
-        speed,
-        pitch: pool === 'free' ? pitch : undefined,
-      });
-      const result: Clip = {
-        id: res.id,
-        blob: res.audioBlob,
-        url: res.audioObjectUrl,
-        text: input,
-        voiceName: voice.name,
-        modelName: model.displayName,
-        when: new Date(),
-      };
-      setJustMade(res.id);
-      results.slice(KEEP_RESULTS - 1).forEach((r) => URL.revokeObjectURL(r.url));
-      setResults((prev) => [result, ...prev.slice(0, KEEP_RESULTS - 1)]);
-      void putClip({ id: res.id, uid: user.uid, blob: res.audioBlob, at: Date.now() }).catch(() => {});
-      void saveGenerationRecord({
-        ...record,
-        id: res.id,
-        chars: res.chars,
-        cost: res.cost,
-        status: 'success',
-        durationMs: res.durationMs,
-      }).catch(() => {});
-      onGenerated?.();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'สร้างเสียงไม่สำเร็จ';
-      setError(message);
-      if (err instanceof RateLimitError) {
-        setCooldown(err.retryAfterSec);
-      } else {
-        void saveGenerationRecord({
-          ...record,
-          id: `gen_${Date.now().toString(36)}`,
-          chars,
-          cost: 0,
-          status: 'error',
-          durationMs: Date.now() - started,
-          error: message.slice(0, 900),
-        }).catch(() => {});
-      }
-    } finally {
-      setGenerating(false);
-    }
+      text: text.trim(),
+      voiceName: voice.name,
+      cloned: voice.kind === 'mine',
+      voice: pool === 'free' ? voice.id : native,
+      reference: pool === 'studio' && !native ? () => referenceOf(voice) : undefined,
+      referenceText: voice.referenceText || undefined,
+      speed,
+      pitch: pool === 'free' ? pitch : undefined,
+      chunk: maxChars,
+    });
+    setTimeout(() => queueBox.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50);
   };
+
+  // สร้างเสร็จ: อัปเดตยอดโทเค็น
+  const lastDone = finished[0]?.id;
+  useEffect(() => {
+    if (lastDone) onGenerated?.();
+  }, [lastDone]);
 
   const deleteMine = (id: string) => {
     const p = mine.find((x) => x.id === id);
@@ -387,6 +342,8 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     .filter((v): v is VoiceItem => Boolean(v));
   const colorOfName = (name: string) => voiceColor(voices.find((v) => v.name === name)?.id || name);
 
+  const results: Clip[] = finished.filter((f) => f.uid === user.uid).map((f) => ({ ...f, when: new Date(f.at) }));
+
   /** ไทม์ไลน์: ที่เพิ่งสร้างในรอบนี้ ต่อด้วยของเก่าจากประวัติ */
   const clips: Clip[] = [
     ...results,
@@ -433,7 +390,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
             <button type="button" onClick={() => setBrowser('thai')} className="shrink-0 h-12 px-5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-[15px] whitespace-nowrap cursor-pointer">
               ทั้งหมด {voices.length.toLocaleString()} เสียง
             </button>
-            {poolNames.studio && (
+            {poolNames.studio && site.studio.showMine && (
               <button type="button" onClick={() => setBrowser('mine')} className="shrink-0 h-12 px-5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-[15px] whitespace-nowrap flex items-center gap-2 cursor-pointer">
                 <Mic2 className="w-4 h-4" /> เสียงของฉัน
               </button>
@@ -452,7 +409,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
-                void generate();
+                generate();
               }
             }}
             aria-label="ข้อความที่จะให้อ่าน"
@@ -476,6 +433,10 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
           </div>
         )}
 
+        {stopped && (
+          <p role="alert" className="mx-5 sm:mx-8 mb-4 rounded-2xl px-5 py-3.5 text-[15px] bg-yellow-400/20 text-yellow-100">{site.limits.stopMessage}</p>
+        )}
+
         {(error || wrongLanguage) && (
           <p role="alert" className={`mx-5 sm:mx-8 mb-4 rounded-2xl px-5 py-3.5 text-[15px] ${error ? 'bg-red-500/20 text-red-100' : 'bg-yellow-400/20 text-yellow-100'}`}>
             {error || `เสียง ${voice?.name} อ่านภาษาไทยไม่ได้ กด "เปลี่ยนเสียง" แล้วเลือกจากแท็บเสียงไทย`}
@@ -488,7 +449,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
               <div className="grid sm:grid-cols-2 gap-x-10 gap-y-5 max-w-2xl">{sliders}</div>
             ) : (
               <div className="flex flex-wrap gap-2" role="group" aria-label="ใส่อารมณ์ตรงเคอร์เซอร์">
-                {EMOTION_TAGS.map((t) => (
+                {site.studio.emotions.filter((t) => t.label && t.tag).map((t) => (
                   <button key={t.tag} type="button" onClick={() => insertTag(t.tag)} className={tool(false)}>
                     {t.label}
                   </button>
@@ -536,27 +497,67 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
           </div>
           <div className="flex items-center gap-2 sm:ml-auto">
           <span className={`shrink-0 px-2 text-[15px] tabular-nums ${tooLong ? 'text-red-300' : 'text-zinc-400'}`}>
-            {chars.toLocaleString()} / {maxChars.toLocaleString()}
+            {chars.toLocaleString()} / {longest.toLocaleString()}
+            {pieces > 1 && ` · แบ่ง ${pieces} ท่อน`}
             {model && model.costPerChar > 0 && !user.unlimited && ` · ${Math.ceil(chars * model.costPerChar).toLocaleString()} โทเค็น`}
           </span>
           <button
             type="button"
-            onClick={() => void generate()}
+            onClick={() => generate()}
             disabled={!canGenerate}
             className="flex-1 sm:flex-none h-14 px-9 rounded-2xl bg-white hover:bg-zinc-200 active:scale-[0.98] disabled:bg-zinc-800 disabled:text-zinc-400 text-black text-lg font-bold flex items-center justify-center gap-3 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition"
           >
-            {generating && (
-              <span className="flex items-center gap-1 h-5" aria-hidden="true">
-                {[0, 1, 2, 3].map((i) => (
-                  <span key={i} className="w-1 h-full rounded-full bg-current" style={{ animation: `zg-bar 0.45s ease-in-out ${i * 0.1}s infinite alternate` }} />
-                ))}
-              </span>
-            )}
-            {generating ? 'กำลังพูด' : cooldown > 0 ? `รออีก ${cooldown} วินาที` : 'สร้างเสียง'}
+            {busy ? site.studio.buttonQueue : site.studio.button}
           </button>
           </div>
         </div>
       </section>
+
+      {/* คิวที่กำลังทำ */}
+      {jobs.length > 0 && (
+        <section ref={queueBox} className="scroll-mb-24" aria-label="คิวสร้างเสียง">
+          <ul className="space-y-2">
+            {jobs.map((j) => {
+              const left = Math.ceil((j.resumeAt - Date.now()) / 1000);
+              const total = j.parts.length;
+              return (
+                <li key={j.id} className="relative rounded-[20px] bg-panel overflow-hidden">
+                  <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-white/[0.09] transition-[width] duration-500" style={{ width: `${(j.done / total) * 100}%` }} />
+                  <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2 p-4 sm:px-6">
+                    <span className="flex items-center gap-1 h-6 w-6 shrink-0" aria-hidden="true" style={{ color: colorOfName(j.voiceName) }}>
+                      {[0, 1, 2, 3].map((i) => (
+                        <span key={i} className="w-1 h-full rounded-full bg-current" style={{ animation: j.state === 'work' && left <= 0 ? `zg-bar 0.45s ease-in-out ${i * 0.1}s infinite alternate` : undefined, transform: 'scaleY(0.4)' }} />
+                      ))}
+                    </span>
+                    <div className="flex-1 min-w-[180px]">
+                      <p className="truncate text-[17px]">{j.text}</p>
+                      <p className={`text-[15px] ${j.state === 'fail' ? 'text-red-300' : 'text-zinc-400'}`} role={j.state === 'fail' ? 'alert' : undefined}>
+                        {j.state === 'fail'
+                          ? j.error
+                          : j.state === 'wait'
+                          ? `รอคิว · ${j.voiceName}`
+                          : left > 0
+                          ? `คนใช้เยอะ ทำต่อเองในอีก ${left} วินาที`
+                          : `${j.voiceName} กำลังพูด`}
+                        {total > 1 && ` · ${j.done} / ${total} ท่อน`}
+                      </p>
+                    </div>
+                    {j.state === 'fail' && (
+                      <button type="button" onClick={() => retryJob(j.id)} className="h-11 px-5 rounded-full bg-white text-black font-medium cursor-pointer">
+                        {j.done > 0 ? 'ทำต่อ' : 'ลองใหม่'}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => cancelJob(j.id)} aria-label="ยกเลิก" className="w-11 h-11 -mr-2 grid place-items-center rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {busy && <p className="text-[15px] text-zinc-400 mt-2">เปลี่ยนหน้าในเว็บได้ แต่อย่าปิดหรือรีเฟรชแท็บนี้จนกว่าจะเสร็จ</p>}
+        </section>
+      )}
 
       {/* ไทม์ไลน์เสียงที่สร้าง */}
       {site.studio.showClips && clips.length > 0 && (
@@ -584,7 +585,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                       url={c.url}
                       color={color}
                       filename={`zgen-${c.id}.${c.blob ? audioExtension(c.blob.type) : c.url.includes('.wav') ? 'wav' : 'mp3'}`}
-                      autoPlay={c.id === justMade}
+                      autoPlay={c.id === lastDone && c.when.getTime() > openedAt}
                     />
                   </div>
                 </li>

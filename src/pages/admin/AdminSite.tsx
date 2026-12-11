@@ -1,93 +1,67 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import { BUILTIN_IDS, FREE_IDS } from '../../data/voices';
+import { getCache, setCache } from '../../services/localStore';
 import { isPermissionError } from '../../services/voiceLibrary';
-import { DEFAULT_SITE, type Plan, type Site } from '../../site/content';
+import { DEFAULT_SITE, mergeSite, type Site } from '../../site/content';
 import { saveSite, useSetSite, useSite } from '../../site/SiteContext';
 import { RulesHelp } from './RulesHelp';
+import { SiteField } from './SiteForm';
 
-type PageId = 'cover' | 'studio' | 'plans' | 'history' | 'menu';
-const PAGES: Array<[PageId, string]> = [
-  ['cover', 'หน้าปก'],
-  ['studio', 'สตูดิโอ'],
-  ['plans', 'แพ็กเกจ'],
-  ['history', 'ประวัติ'],
-  ['menu', 'ทั้งเว็บ'],
+type PageId = 'cover' | 'studio' | 'history' | 'plans' | 'api' | 'pages' | 'menu' | 'brand' | 'feedback' | 'limits';
+interface PageDef {
+  id: PageId;
+  label: string;
+  /** ส่วนของเนื้อหาที่แก้ในหน้านี้ */
+  keys: Array<keyof Site>;
+  preview: string;
+  /** ช่องที่แก้ที่อื่น */
+  skip?: string[];
+}
+const PAGES: PageDef[] = [
+  { id: 'cover', label: 'หน้าปก', keys: ['cover'], preview: 'cover' },
+  { id: 'studio', label: 'สตูดิโอ', keys: ['studio'], preview: 'studio', skip: ['hiddenVoices', 'voiceEdits'] },
+  { id: 'history', label: 'ประวัติ', keys: ['history'], preview: 'history' },
+  { id: 'plans', label: 'แพ็กเกจ', keys: ['plans'], preview: 'tokens' },
+  { id: 'api', label: 'API', keys: ['api'], preview: 'api' },
+  { id: 'pages', label: 'หน้าเพิ่มเติม', keys: ['pages'], preview: 'page' },
+  { id: 'menu', label: 'เมนูและท้ายเว็บ', keys: ['nav', 'footer'], preview: 'studio' },
+  { id: 'brand', label: 'ชื่อและโลโก้', keys: ['brand'], preview: 'cover' },
+  { id: 'feedback', label: 'แจ้งปัญหา', keys: ['feedback'], preview: 'studio' },
+  { id: 'limits', label: 'ลิมิตและเปิดปิด', keys: ['limits', 'maintenance'], preview: 'studio' },
 ];
-const PREVIEW_URL: Record<PageId, string> = { cover: 'cover', studio: 'studio', plans: 'tokens', history: 'history', menu: 'studio' };
 
-const field = 'w-full rounded-xl bg-black border border-white/15 px-4 py-3 text-base focus:border-white focus:outline-none';
-const mini = 'w-10 h-10 shrink-0 grid place-items-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer disabled:opacity-30';
-
-const Text: React.FC<{ label: string; value: string; onChange: (v: string) => void; rows?: number; hint?: string }> = ({ label, value, onChange, rows, hint }) => (
-  <label className="block">
-    <span className="block text-[15px] mb-1.5">{label}</span>
-    {rows ? <textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} className={field} /> : <input value={value} onChange={(e) => onChange(e.target.value)} className={field} />}
-    {hint && <span className="block text-sm text-zinc-400 mt-1">{hint}</span>}
-  </label>
-);
-
-const Toggle: React.FC<{ label: string; value: boolean; onChange: (v: boolean) => void }> = ({ label, value, onChange }) => (
-  <label className="flex items-center justify-between gap-4 py-2 text-[15px] cursor-pointer">
-    {label}
-    <input type="checkbox" role="switch" checked={value} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
-    <span className="w-12 h-7 rounded-full bg-zinc-700 peer-checked:bg-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-white relative transition-colors after:absolute after:top-1 after:left-1 after:w-5 after:h-5 after:rounded-full after:bg-black after:transition-transform peer-checked:after:translate-x-5" />
-  </label>
-);
-
-const VoicePicker: React.FC<{ label: string; options: Array<{ id: string; name: string }>; value: string[]; onChange: (v: string[]) => void; max?: number }> = ({
-  label,
-  options,
-  value,
-  onChange,
-  max = 8,
-}) => {
-  const swap = (i: number, j: number) => {
-    const next = [...value];
-    [next[i], next[j]] = [next[j], next[i]];
-    onChange(next);
-  };
-  return (
-    <div>
-      <p className="text-[15px] mb-1.5">{label}</p>
-      <ul className="space-y-1">
-        {value.map((id, i) => (
-          <li key={id} className="flex items-center gap-1 rounded-xl bg-white/[0.06] pl-4 pr-1 text-[15px]">
-            <span className="flex-1 truncate">{options.find((o) => o.id === id)?.name || id}</span>
-            <button type="button" className={mini} disabled={i === 0} aria-label="เลื่อนขึ้น" onClick={() => swap(i, i - 1)}><ArrowUp className="w-4 h-4" /></button>
-            <button type="button" className={mini} disabled={i === value.length - 1} aria-label="เลื่อนลง" onClick={() => swap(i, i + 1)}><ArrowDown className="w-4 h-4" /></button>
-            <button type="button" className={mini} aria-label="เอาออก" onClick={() => onChange(value.filter((x) => x !== id))}><Trash2 className="w-4 h-4" /></button>
-          </li>
-        ))}
-      </ul>
-      {value.length < max && (
-        <select value="" aria-label={`เพิ่มเสียงใน${label}`} onChange={(e) => e.target.value && onChange([...value, e.target.value])} className={`${field} mt-2 cursor-pointer`}>
-          <option value="">เพิ่มเสียง</option>
-          {options.filter((o) => !value.includes(o.id)).map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.name}
-            </option>
-          ))}
-        </select>
-      )}
-    </div>
-  );
-};
+interface Version {
+  at: number;
+  site: Site;
+}
+const VERSIONS = 'site-versions';
 
 /** แก้ทุกหน้าของเว็บ เห็นผลทันทีในตัวอย่างข้างๆ กดเผยแพร่แล้วผู้ใช้ถึงจะเห็น */
 export const AdminSite: React.FC<{ onNotice: (m: string) => void; onError: (m: string) => void }> = ({ onNotice, onError }) => {
   const live = useSite();
   const setLive = useSetSite();
   const [draft, setDraft] = useState<Site>(live);
-  const [page, setPage] = useState<PageId>('cover');
+  const [pageId, setPage] = useState<PageId>('cover');
   const [phone, setPhone] = useState(false);
   const [saving, setSaving] = useState(false);
   const [needRules, setNeedRules] = useState(false);
+  const [versions, setVersions] = useState<Version[]>([]);
   const frame = useRef<HTMLIFrameElement | null>(null);
   const pane = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(0.5);
 
+  const page = PAGES.find((p) => p.id === pageId) || PAGES[0];
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(live), [draft, live]);
+
+  useEffect(() => {
+    getCache<Version[]>(VERSIONS).then((v) => v && setVersions(v)).catch(() => {});
+  }, []);
+
+  // เนื้อหาจริงโหลดมาทีหลัง ถ้ายังไม่ได้แก้อะไรให้ใช้ของล่าสุด
+  const lastLive = useRef(live);
+  useEffect(() => {
+    if (JSON.stringify(draft) === JSON.stringify(lastLive.current)) setDraft(live);
+    lastLive.current = live;
+  }, [live]);
 
   // ส่งร่างไปที่หน้าตัวอย่างทุกครั้งที่แก้
   useEffect(() => {
@@ -117,34 +91,65 @@ export const AdminSite: React.FC<{ onNotice: (m: string) => void; onError: (m: s
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  function set<K extends keyof Site>(key: K, patch: Partial<Site[K]>) {
-    setDraft((d) => ({ ...d, [key]: { ...d[key], ...patch } }));
-  }
-
   const publish = async () => {
     setSaving(true);
     try {
-      await saveSite(draft);
-      setLive(draft);
+      const site = mergeSite(draft);
+      await saveSite(site);
+      // เก็บของเดิมไว้ย้อนกลับ
+      const next = [{ at: Date.now(), site: live }, ...versions].slice(0, 15);
+      setVersions(next);
+      void setCache(VERSIONS, next).catch(() => {});
+      setDraft(site);
+      lastLive.current = site;
+      setLive(site);
       onNotice('เผยแพร่แล้ว ผู้ใช้จะเห็นเมื่อเปิดหรือรีเฟรชเว็บ');
     } catch (err) {
       if (isPermissionError(err)) setNeedRules(true);
-      else onError('เผยแพร่ไม่สำเร็จ ลองใหม่อีกครั้ง');
+      else onError(err instanceof Error && err.message.startsWith('เนื้อหา') ? err.message : 'เผยแพร่ไม่สำเร็จ ลองใหม่อีกครั้ง');
     } finally {
       setSaving(false);
     }
   };
 
-  const { cover, studio, plans, history, menu, maintenance } = draft;
-  const setPlan = (i: number, p: Partial<Plan>) => set('plans', { items: plans.items.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(live, null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `zgen-site-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const upload = async (f?: File) => {
+    if (!f) return;
+    try {
+      const raw = JSON.parse(await f.text());
+      if (!raw || typeof raw !== 'object' || !('cover' in raw)) throw new Error();
+      setDraft(mergeSite(raw));
+      onNotice('โหลดไฟล์สำรองแล้ว ดูตัวอย่างก่อนกดเผยแพร่');
+    } catch {
+      onError('ไฟล์นี้ไม่ใช่ไฟล์สำรองของ zgen');
+    }
+  };
+
+  const reset = () => {
+    if (!window.confirm(`คืนค่าเริ่มต้นของ "${page.label}"? ยังไม่มีผลจนกว่าจะเผยแพร่`)) return;
+    setDraft((d) => {
+      const next = { ...d } as Record<string, unknown>;
+      for (const k of page.keys) next[k] = DEFAULT_SITE[k];
+      if (page.id === 'studio') next.studio = { ...DEFAULT_SITE.studio, hiddenVoices: d.studio.hiddenVoices, voiceEdits: d.studio.voiceEdits };
+      return next as Site;
+    });
+  };
 
   return (
     <div className="space-y-5">
       {needRules && <RulesHelp feature="การแก้หน้าเว็บ" />}
 
       <div className="flex flex-wrap items-center gap-2">
-        {PAGES.map(([id, label]) => (
-          <button key={id} type="button" aria-pressed={page === id} onClick={() => setPage(id)} className={`h-11 px-5 rounded-xl text-[15px] cursor-pointer ${page === id ? 'bg-white text-black font-medium' : 'bg-white/[0.08] hover:bg-white/[0.15]'}`}>
+        {PAGES.map(({ id, label }) => (
+          <button key={id} type="button" aria-pressed={pageId === id} onClick={() => setPage(id)} className={`h-11 px-4 rounded-xl text-[15px] whitespace-nowrap cursor-pointer ${pageId === id ? 'bg-white text-black font-medium' : 'bg-white/[0.08] hover:bg-white/[0.15]'}`}>
             {label}
           </button>
         ))}
@@ -160,120 +165,61 @@ export const AdminSite: React.FC<{ onNotice: (m: string) => void; onError: (m: s
         </div>
       </div>
 
-      <div className="grid xl:grid-cols-[400px_minmax(0,1fr)] gap-6 items-start">
-        <div className="rounded-2xl bg-panel p-5 space-y-5">
-          {page === 'cover' && (
-            <>
-              <Text label="หัวข้อใหญ่" value={cover.headline} onChange={(v) => set('cover', { headline: v })} />
-              <Text label="ข้อความรอง" rows={3} value={cover.sub} onChange={(v) => set('cover', { sub: v })} hint="ใส่ {จำนวนเสียง} ตรงไหน จะกลายเป็นจำนวนเสียงจริง" />
-              <Text label="ปุ่มเข้าใช้" value={cover.cta} onChange={(v) => set('cover', { cta: v })} />
-              <div className="divide-y divide-white/10">
-                <Toggle label="ไทม์ไลน์เสียง" value={cover.showTimeline} onChange={(v) => set('cover', { showTimeline: v })} />
-                <Toggle label="จำนวนผู้ใช้จริง" value={cover.showUsage} onChange={(v) => set('cover', { showUsage: v })} />
-                {cover.showUsage && <Toggle label="ตัวอักษรที่สร้างทั้งหมด" value={cover.showChars} onChange={(v) => set('cover', { showChars: v })} />}
-                <Toggle label="เสียงแยกตามงาน" value={cover.showJobs} onChange={(v) => set('cover', { showJobs: v })} />
-                <Toggle label="แผ่นขาวท้ายหน้า" value={cover.showClosing} onChange={(v) => set('cover', { showClosing: v })} />
-              </div>
-              {cover.showJobs && <Text label="หัวข้อเสียงแยกตามงาน" value={cover.jobsTitle} onChange={(v) => set('cover', { jobsTitle: v })} />}
-              {cover.showClosing && <Text label="ข้อความท้ายหน้า" value={cover.closing} onChange={(v) => set('cover', { closing: v })} />}
-            </>
-          )}
+      <div className="grid grid-cols-[minmax(0,1fr)] xl:grid-cols-[420px_minmax(0,1fr)] gap-6 items-start">
+        <div className="min-w-0 space-y-3">
+          <div className="rounded-2xl bg-panel p-5 space-y-5">
+            {page.keys.map((k) => {
+              const v = draft[k];
+              if (Array.isArray(v)) return <SiteField key={k} path={k} value={v} onChange={(n) => setDraft((d) => ({ ...d, [k]: n }))} />;
+              return Object.entries(v).map(([f, x]) =>
+                page.skip?.includes(f) ? null : (
+                  <SiteField key={`${k}.${f}`} path={`${k}.${f}`} value={x} onChange={(n) => setDraft((d) => ({ ...d, [k]: { ...(d[k] as object), [f]: n } }))} />
+                )
+              );
+            })}
+            {page.id === 'studio' && <p className="text-sm text-zinc-400">เปลี่ยนชื่อ ซ่อน หรือติดมงกุฎให้เสียง ทำที่แท็บ "เสียง"</p>}
+            <button type="button" onClick={reset} className="text-[15px] text-zinc-400 hover:text-white underline underline-offset-4 cursor-pointer">
+              คืนค่าเริ่มต้นของหน้านี้
+            </button>
+          </div>
 
-          {page === 'studio' && (
-            <>
-              <Text label="ข้อความในช่องพิมพ์" value={studio.placeholder} onChange={(v) => set('studio', { placeholder: v })} hint="{เสียง} จะกลายเป็นชื่อเสียงที่เลือก" />
-              <label className="block">
-                <span className="block text-[15px] mb-1.5">รุ่นที่เปิดมาเจอก่อน</span>
-                <select value={studio.defaultVersion} onChange={(e) => set('studio', { defaultVersion: e.target.value })} className={`${field} cursor-pointer`}>
-                  <option value="zgen-v1">zgen v1</option>
-                  <option value="zgen-free">zgen free</option>
-                </select>
-              </label>
-              <VoicePicker label="แถวเสียงเด่น zgen v1 (เสียงแรกคือเสียงเริ่มต้น)" options={BUILTIN_IDS} value={studio.shelfV1} onChange={(v) => set('studio', { shelfV1: v })} />
-              <VoicePicker label="แถวเสียงเด่น zgen free (เสียงแรกคือเสียงเริ่มต้น)" options={FREE_IDS} value={studio.shelfFree} onChange={(v) => set('studio', { shelfFree: v })} />
-              <VoicePicker label="เสียงที่ซ่อนจากผู้ใช้" options={[...BUILTIN_IDS, ...FREE_IDS]} value={studio.hiddenVoices} onChange={(v) => set('studio', { hiddenVoices: v })} max={100} />
-              <div>
-                <p className="text-[15px] mb-1.5">ประโยคตัวอย่าง</p>
-                <ul className="space-y-3">
-                  {studio.examples.map((ex, i) => {
-                    const edit = (p: Partial<typeof ex>) => set('studio', { examples: studio.examples.map((x, j) => (j === i ? { ...x, ...p } : x)) });
-                    return (
-                      <li key={i} className="rounded-xl bg-white/[0.06] p-3 space-y-2">
-                        <div className="flex gap-1">
-                          <input aria-label="ชื่อปุ่ม" value={ex.label} onChange={(e) => edit({ label: e.target.value })} className={field} />
-                          <button type="button" className={mini} aria-label="ลบตัวอย่าง" onClick={() => set('studio', { examples: studio.examples.filter((_, j) => j !== i) })}><Trash2 className="w-4 h-4" /></button>
-                        </div>
-                        <textarea aria-label="ประโยค" rows={3} value={ex.text} onChange={(e) => edit({ text: e.target.value })} className={field} />
-                      </li>
-                    );
-                  })}
+          <details className="rounded-2xl bg-panel p-5">
+            <summary className="cursor-pointer text-[15px]">สำรองและย้อนกลับ</summary>
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={download} className="h-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-[15px] cursor-pointer">โหลดไฟล์สำรอง</button>
+                <label className="h-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-[15px] grid place-items-center cursor-pointer has-[:focus-visible]:outline-2">
+                  เปิดไฟล์สำรอง
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    className="sr-only"
+                    onChange={(e) => {
+                      void upload(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              {versions.length === 0 ? (
+                <p className="text-sm text-zinc-400">เผยแพร่ครั้งต่อไป ของเดิมจะมาอยู่ตรงนี้ให้ย้อนกลับได้</p>
+              ) : (
+                <ul className="space-y-1">
+                  {versions.map((v) => (
+                    <li key={v.at} className="flex items-center justify-between gap-3 text-[15px]">
+                      <span className="text-zinc-300">ก่อน {new Date(v.at).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                      <button type="button" onClick={() => (setDraft(mergeSite(v.site)), onNotice('ย้อนแล้ว ดูตัวอย่างก่อนกดเผยแพร่'))} className="h-10 px-3 rounded-lg hover:bg-white/10 underline underline-offset-4 cursor-pointer">
+                        ย้อนกลับ
+                      </button>
+                    </li>
+                  ))}
                 </ul>
-                {studio.examples.length < 6 && (
-                  <button type="button" onClick={() => set('studio', { examples: [...studio.examples, { label: 'ตัวอย่างใหม่', text: '' }] })} className="mt-2 h-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-[15px] flex items-center gap-2 cursor-pointer">
-                    <Plus className="w-4 h-4" /> เพิ่มตัวอย่าง
-                  </button>
-                )}
-              </div>
-              <Toggle label="ไทม์ไลน์เสียงที่สร้าง" value={studio.showClips} onChange={(v) => set('studio', { showClips: v })} />
-              {studio.showClips && <Text label="หัวข้อไทม์ไลน์" value={studio.clipsTitle} onChange={(v) => set('studio', { clipsTitle: v })} />}
-            </>
-          )}
-
-          {page === 'plans' && (
-            <>
-              <Toggle label="แสดงแพ็กเกจให้ผู้ใช้เห็น" value={plans.show} onChange={(v) => set('plans', { show: v })} />
-              <Text label="หัวข้อ" value={plans.title} onChange={(v) => set('plans', { title: v })} />
-              <Text label="ข้อความรอง" value={plans.sub} onChange={(v) => set('plans', { sub: v })} />
-              <Text label="ข้อความบนปุ่ม" value={plans.button} onChange={(v) => set('plans', { button: v })} />
-              <Text label="หมายเหตุ" rows={2} value={plans.note} onChange={(v) => set('plans', { note: v })} />
-              {plans.items.map((p, i) => (
-                <div key={i} className="rounded-xl bg-white/[0.06] p-4 space-y-3">
-                  <div className="grid grid-cols-[1fr_110px_auto] gap-2 items-end">
-                    <Text label="ชื่อ" value={p.name} onChange={(v) => setPlan(i, { name: v })} />
-                    <Text label="บาท" value={String(p.price)} onChange={(v) => setPlan(i, { price: Number(v.replace(/\D/g, '')) || 0 })} />
-                    <button type="button" className={`${mini} mb-1`} aria-label={`ลบแพ็กเกจ ${p.name}`} onClick={() => set('plans', { items: plans.items.filter((_, j) => j !== i) })}><Trash2 className="w-4 h-4" /></button>
-                  </div>
-                  <Text label="สิทธิพิเศษ (บรรทัดละข้อ)" rows={4} value={p.perks.join('\n')} onChange={(v) => setPlan(i, { perks: v.split('\n') })} />
-                  <Toggle label="แพ็กเกจแนะนำ" value={p.highlight} onChange={(v) => set('plans', { items: plans.items.map((x, j) => ({ ...x, highlight: j === i ? v : v ? false : x.highlight })) })} />
-                </div>
-              ))}
-              {plans.items.length < 4 && (
-                <button type="button" onClick={() => set('plans', { items: [...plans.items, { name: 'แพ็กเกจใหม่', price: 0, perks: [], highlight: false }] })} className="h-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-[15px] flex items-center gap-2 cursor-pointer">
-                  <Plus className="w-4 h-4" /> เพิ่มแพ็กเกจ
-                </button>
               )}
-            </>
-          )}
-
-          {page === 'history' && (
-            <>
-              <Text label="หัวข้อ" value={history.title} onChange={(v) => set('history', { title: v })} />
-              <label className="block">
-                <span className="block text-[15px] mb-1.5">เก็บเสียงไว้กี่นาที</span>
-                <input type="number" min={5} max={1440} value={history.keepMinutes} onChange={(e) => set('history', { keepMinutes: Number(e.target.value) })} className={field} />
-                <span className="block text-sm text-zinc-400 mt-1">ตั้งได้ 5 ถึง 1,440 นาที (1 วัน) ครบแล้วเสียงหายเอง ข้อความยังอยู่</span>
-              </label>
-            </>
-          )}
-
-          {page === 'menu' && (
-            <>
-              <div className="divide-y divide-white/10">
-                <Toggle label="เมนูประวัติ" value={menu.history} onChange={(v) => set('menu', { history: v })} />
-                <Toggle label="เมนูแพ็กเกจ" value={menu.plans} onChange={(v) => set('menu', { plans: v })} />
-                <Toggle label="เมนู API" value={menu.api} onChange={(v) => set('menu', { api: v })} />
-                <Toggle label="ปิดปรับปรุงเว็บ (แอดมินยังเข้าได้)" value={maintenance.on} onChange={(v) => set('maintenance', { on: v })} />
-              </div>
-              {maintenance.on && <Text label="ข้อความตอนปิดปรับปรุง" value={maintenance.message} onChange={(v) => set('maintenance', { message: v })} />}
-            </>
-          )}
-
-          <button type="button" onClick={() => setDraft((d) => (page === 'menu' ? { ...d, menu: DEFAULT_SITE.menu, maintenance: DEFAULT_SITE.maintenance } : { ...d, [page]: DEFAULT_SITE[page] }))} className="text-[15px] text-zinc-400 hover:text-white underline underline-offset-4 cursor-pointer">
-            คืนค่าเริ่มต้นของหน้านี้
-          </button>
+            </div>
+          </details>
         </div>
 
-        <div className="xl:sticky xl:top-6">
+        <div className="min-w-0 xl:sticky xl:top-6">
           <div className="flex items-center justify-between mb-2 text-[15px]">
             <span className="text-zinc-400">ตัวอย่าง</span>
             <div className="flex gap-1">
@@ -290,9 +236,9 @@ export const AdminSite: React.FC<{ onNotice: (m: string) => void; onError: (m: s
           <div ref={pane} className="rounded-2xl border border-white/15 overflow-hidden bg-black h-[70vh] flex justify-center">
             <iframe
               ref={frame}
-              key={PREVIEW_URL[page]}
+              key={page.preview}
               title="ตัวอย่างหน้าเว็บ"
-              src={`/?preview=${PREVIEW_URL[page]}`}
+              src={`/?preview=${page.preview}`}
               style={{ width, height: `${70 / scale}vh`, transform: `scale(${scale})`, transformOrigin: 'top center' }}
               className="shrink-0 border-0"
             />

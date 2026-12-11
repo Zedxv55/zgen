@@ -17,6 +17,17 @@ function apply(theme: Theme) {
   listeners.forEach((f) => f());
 }
 
+/** ธีมที่แอดมินตั้ง ใช้กับคนที่ยังไม่เคยกดเลือกเอง */
+export function applyDefaultTheme(theme: string) {
+  try {
+    if (localStorage.getItem(KEY)) return;
+  } catch {
+    /* อ่านไม่ได้ ก็ใช้ค่าที่แอดมินตั้ง */
+  }
+  const next: Theme = theme === 'light' ? 'light' : 'dark';
+  if (next !== current()) apply(next);
+}
+
 // เปลี่ยนในแท็บอื่น (รวมถึงหน้าตัวอย่างในแอดมิน) ให้เปลี่ยนตาม
 window.addEventListener('storage', (e) => {
   if (e.key === KEY) apply(e.newValue === 'light' ? 'light' : 'dark');

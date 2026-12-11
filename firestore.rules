@@ -90,7 +90,7 @@ service cloud.firestore {
         && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 254))
         && data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 128
         && data.modelName is string && data.modelName.size() >= 1 && data.modelName.size() <= 120
-        && data.text is string && data.text.size() >= 1 && data.text.size() <= 10000
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 50000
         && data.voice is string && data.voice.size() <= 120
         && data.isCloned is bool
         && (data.chars is int || data.chars is float) && data.chars >= 0
@@ -324,6 +324,29 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && usableKey(incoming());
       allow update: if false;
+    }
+
+    // ข้อความแจ้งปัญหา/ขอเสียงเพิ่ม: ผู้ใช้ส่งและอ่านของตัวเอง แอดมินตอบและลบ
+    match /feedback/{id} {
+      allow get: if isAdmin() || isOwner(existing().uid);
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(id) && isVerifiedUser()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.disabled == false
+        && incoming().keys().hasAll(['id', 'uid', 'email', 'kind', 'text', 'status', 'reply', 'createdAt'])
+        && incoming().keys().hasOnly(['id', 'uid', 'email', 'kind', 'text', 'status', 'reply', 'createdAt'])
+        && incoming().id == id
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().kind is string && incoming().kind.size() <= 60
+        && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 2000
+        && incoming().status == 'new'
+        && incoming().reply == ''
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reply'])
+        && incoming().status in ['new', 'done']
+        && incoming().reply is string && incoming().reply.size() <= 2000;
+      allow delete: if isAdmin();
     }
 
     match /system/{docId} {

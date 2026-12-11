@@ -1,5 +1,6 @@
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { applyDefaultTheme } from '../components/ThemeButton';
 import { db } from '../lib/firebase';
 import { DEFAULT_SITE, mergeSite, type Site } from './content';
 
@@ -16,8 +17,10 @@ const ref = () => doc(db, 'site', 'content');
 const CACHE = 'zgen:site';
 
 export async function saveSite(site: Site): Promise<void> {
-  await setDoc(ref(), { json: JSON.stringify(site), updatedAt: serverTimestamp() });
-  localStorage.setItem(CACHE, JSON.stringify(site));
+  const json = JSON.stringify(site);
+  if (json.length > 99_000) throw new Error('เนื้อหารวมยาวเกินไป ลองใช้โลโก้ไฟล์เล็กลงหรือลดข้อความในหน้าเพิ่มเติม');
+  await setDoc(ref(), { json, updatedAt: serverTimestamp() });
+  localStorage.setItem(CACHE, json);
 }
 
 function cached(): Site {
@@ -48,6 +51,13 @@ export const SiteProvider: React.FC<{ children: React.ReactNode }> = ({ children
       })
       .catch(() => {}); // ยังไม่ได้อัปเดตกฎ Firestore ก็ใช้ค่าเริ่มต้นไปก่อน
   }, []);
+
+  const { tabTitle, name, logo, theme } = site.brand;
+  useEffect(() => {
+    document.title = tabTitle.trim() || name || 'zgen';
+    if (logo) document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]').forEach((l) => (l.href = logo));
+  }, [tabTitle, name, logo]);
+  useEffect(() => applyDefaultTheme(theme), [theme]);
 
   return <SiteContext.Provider value={{ site, setSite }}>{children}</SiteContext.Provider>;
 };

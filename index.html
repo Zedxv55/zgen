@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>zgen — สร้างเสียงพูดและโคลนเสียงภาษาไทย</title>
+    <title>zgen</title>
     <meta name="description" content="เว็บแอปสตูดิโอสร้างเสียงพูดและโคลนเสียงด้วย AI ภาษาไทย พร้อมระบบประวัติ โทเค็น REST API และหน้าจัดการสำหรับแอดมิน" />
     <meta property="og:title" content="zgen" />
     <meta property="og:description" content="เว็บแอปสตูดิโอสร้างเสียงพูดและโคลนเสียงด้วย AI ภาษาไทย พร้อมระบบประวัติ โทเค็น REST API และหน้าจัดการสำหรับแอดมิน" />
@@ -13,7 +13,8 @@
     <meta name="theme-color" content="#000000" />
     <script>
       try {
-        if (localStorage.getItem('zgen:theme') === 'light') {
+        var t = localStorage.getItem('zgen:theme') || (JSON.parse(localStorage.getItem('zgen:site') || '{}').brand || {}).theme;
+        if (t === 'light') {
           document.documentElement.className = 'light';
           document.querySelector('meta[name="theme-color"]').content = '#ffffff';
         }

@@ -202,7 +202,7 @@ export async function saveGenerationRecord(params: {
     userEmail: params.userEmail || '',
     modelId: params.modelId,
     modelName: params.modelName,
-    text: params.text.slice(0, 10000),
+    text: params.text.slice(0, 50000),
     voice: params.voice || 'default',
     isCloned: params.isCloned,
     chars: params.chars,
@@ -216,7 +216,12 @@ export async function saveGenerationRecord(params: {
   if (params.error) record.error = params.error.slice(0, 1000);
 
   try {
-    await setDoc(doc(db, 'generations', params.id), record);
+    const ref = doc(db, 'generations', params.id);
+    await setDoc(ref, record).catch((err) => {
+      // กฎชุดเก่ารับข้อความได้แค่ 10,000 ตัวอักษร
+      if (params.text.length <= 10000) throw err;
+      return setDoc(ref, { ...record, text: params.text.slice(0, 10000) });
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `generations/${params.id}`);
   }

@@ -9,8 +9,6 @@ import {
   extractOpenRouterMessage,
   checkSlidingWindowRateLimit,
   countChars,
-  FREE_GLOBAL_RATE_LIMIT_PER_MIN,
-  GLOBAL_RATE_LIMIT_PER_MIN,
   isAdminEmail,
   MAX_RETRIES,
   MIN_AUDIO_BYTES,
@@ -26,6 +24,7 @@ import {
 } from '../src/utils/studioLogic.js';
 import { API_KEY_PATTERN, checkApiKey, logApiUsage } from './apiKeys.js';
 import { API_VOICES, builtinReference, findApiVoice } from './apiVoices.js';
+import { getSite } from './siteConfig.js';
 import { freeVoicePreview, isFreeVoice, prepareFreeText, synthesizeFree } from './freeTts.js';
 import { DEFAULT_ENGINES, ENGINE_FREE, isValidEngine, openEngine, resolveVersion, sealEngine, type VersionDoc } from './versions.js';
 
@@ -51,6 +50,8 @@ let previewBucket: number[] = [];
 const modelSecret = () => process.env.MODEL_SECRET?.trim() || cleanApiKey(process.env.OPENROUTER_API_KEY) || 'zgen-dev';
 
 class NonRetryableError extends Error {}
+/** เครื่องเสียงติดลิมิตชั่วคราว ให้ผู้ใช้รอแล้วส่งใหม่ */
+class BusyError extends NonRetryableError {}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -113,6 +114,7 @@ async function callOpenRouterTTS(params: {
           await sleep(RETRY_DELAY_MS);
           continue;
         }
+        if (response.status === 429 && !/per.day/i.test(lastErrorText)) throw new BusyError('busy');
         throw new NonRetryableError(translateOpenRouterErrorToThai(response.status, lastErrorText));
       }
 
@@ -483,10 +485,19 @@ export function createApiApp() {
       idToken = authResult.idToken;
     }
 
+    const site = await getSite(FIRESTORE_DOCS);
     const { modelId, model, text, isAdminTest, speed, pitch, format } = req.body || {};
     let { voice, referenceAudioBase64, referenceText } = req.body || {};
     const isAdmin = authResult.type === 'firebase' && isAdminEmail(authResult.email);
 
+    if (!isAdmin && (site.limits.stop || site.maintenance.on)) {
+      res.status(503).json({ error: site.maintenance.on ? site.maintenance.message : site.limits.stopMessage });
+      return;
+    }
+    if (viaKey && !site.limits.apiOn) {
+      res.status(503).json({ error: 'ตอนนี้ปิดการใช้งานผ่าน API ชั่วคราว' });
+      return;
+    }
     if (typeof text !== 'string' || !text.trim()) {
       res.status(400).json({ error: 'กรุณาพิมพ์ข้อความที่ต้องการสร้างเสียง' });
       return;
@@ -547,14 +558,15 @@ export function createApiApp() {
     // Rate limit: เช็กทั้งต่อผู้ใช้และรวมทั้งเว็บก่อน แล้วค่อยนับ คำขอที่ถูกปฏิเสธจะไม่กินโควตา
     const now = Date.now();
     const buckets = free ? freeUserBuckets : userRateLimitBuckets;
-    const globalLimit = free ? FREE_GLOBAL_RATE_LIMIT_PER_MIN : GLOBAL_RATE_LIMIT_PER_MIN;
-    const userCheck = checkSlidingWindowRateLimit(buckets.get(uid) || [], now);
+    const globalLimit = free ? site.limits.freeTotal : site.limits.v1Total;
+    const userLimit = free ? site.limits.freePerUser : site.limits.v1PerUser;
+    const userCheck = checkSlidingWindowRateLimit(buckets.get(uid) || [], now, userLimit);
     const globalCheck = checkSlidingWindowRateLimit(free ? freeGlobalBucket : globalRateLimitBucket, now, globalLimit);
     if (!userCheck.allowed || !globalCheck.allowed) {
       const scope = !userCheck.allowed ? 'user' : 'global';
       const retryAfterSec = Math.max(userCheck.retryAfterSec, globalCheck.retryAfterSec);
       res.setHeader('Retry-After', String(retryAfterSec));
-      res.status(429).json({ error: rateLimitMessageThai(scope, retryAfterSec, globalLimit), retryAfterSec, scope });
+      res.status(429).json({ error: rateLimitMessageThai(scope, retryAfterSec, scope === 'user' ? userLimit : globalLimit), retryAfterSec, scope });
       return;
     }
     buckets.set(uid, userCheck.updatedTimestamps);
@@ -635,6 +647,11 @@ export function createApiApp() {
         durationMs: Date.now() - startedAt,
       });
     } catch (error) {
+      if (error instanceof BusyError) {
+        res.setHeader('Retry-After', '15');
+        res.status(429).json({ error: 'ตอนนี้คนใช้เยอะ กรุณารอสักครู่แล้วลองใหม่', retryAfterSec: 15, scope: 'global' });
+        return;
+      }
       const detail = error instanceof Error ? error.message : String(error);
       console.error(`[generate] ${targetModelKey}: ${detail}`);
       // รายละเอียดมีชื่อผู้ให้บริการจริง จึงบอกเฉพาะแอดมิน

@@ -57,7 +57,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onReuse }) => {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-4xl sm:text-5xl font-bold leading-tight">{history.title}</h1>
-          <p className="text-[17px] text-zinc-300 mt-1">เสียงเก็บไว้ในเครื่องนี้ {keep} แล้วหายเอง โหลดเก็บไว้ก่อนนะ ส่วนข้อความยังอยู่</p>
+          <p className="text-[17px] text-zinc-300 mt-1">{history.sub.replace('{เวลา}', keep)}</p>
         </div>
         <div className="relative w-full sm:w-72">
           <Search className="w-5 h-5 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2" />
@@ -80,7 +80,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onReuse }) => {
 
       {!loading && !error && shown.length === 0 && (
         <div className="rounded-[28px] bg-panel py-16 text-center space-y-5">
-          <p className="text-xl">{q ? 'ไม่เจอข้อความนี้' : 'ยังไม่มีเสียงที่สร้าง'}</p>
+          <p className="text-xl">{q ? 'ไม่เจอข้อความนี้' : history.empty}</p>
           {!q && (
             <button type="button" onClick={() => onReuse('')} className="h-14 px-8 rounded-2xl bg-white text-black text-lg font-bold cursor-pointer">
               ไปสร้างเสียงแรก
@@ -116,9 +116,9 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onReuse }) => {
               ) : (
                 <div className="flex flex-wrap items-center gap-4">
                   <button type="button" onClick={() => onReuse(g.text)} className="h-12 px-5 rounded-xl bg-white/10 hover:bg-white/20 text-[15px] font-medium flex items-center gap-2 cursor-pointer">
-                    <RotateCcw className="w-4 h-4" /> ใช้ข้อความนี้อีกครั้ง
+                    <RotateCcw className="w-4 h-4" /> {history.reuse}
                   </button>
-                  <span className="text-[15px] text-zinc-400">เสียงหมดอายุแล้ว</span>
+                  <span className="text-[15px] text-zinc-400">{history.expired}</span>
                 </div>
               )}
             </li>

@@ -1,3 +1,4 @@
+import type { VoiceEdit } from '../site/content';
 import type { SharedVoice, TTSModel, VoiceProfile } from '../types/studio';
 import { BUILTIN_VOICES, usesFreePool } from '../utils/studioLogic';
 import freeVoices from './freeVoices.json';
@@ -63,11 +64,13 @@ const BUILTIN: VoiceItem[] = BUILTIN_VOICES.map((v) => ({
 
 export const BUILTIN_IDS = BUILTIN.map(({ id, name }) => ({ id, name }));
 export const FREE_IDS = FREE.map((v) => ({ id: v.id, name: v.id.startsWith('w-') ? `${v.name} (${v.langName})` : v.name }));
+/** เสียงของเว็บทั้งหมด ก่อนแอดมินแก้ชื่อหรือซ่อน */
+export const ALL_VOICES: VoiceItem[] = [...BUILTIN, ...FREE];
 export const ALL_VOICE_COUNT = BUILTIN.length + FREE.length;
 
 export const modelPool = (m: TTSModel): VoicePool => (usesFreePool(m) ? 'free' : 'studio');
 
-export function buildVoices(models: TTSModel[], shared: SharedVoice[], mine: VoiceProfile[], hidden: string[] = []): VoiceItem[] {
+export function buildVoices(models: TTSModel[], shared: SharedVoice[], mine: VoiceProfile[], hidden: string[] = [], edits: VoiceEdit[] = []): VoiceItem[] {
   const pools = new Set(models.map(modelPool));
   const studio: VoiceItem[] = [
     ...BUILTIN,
@@ -103,5 +106,11 @@ export function buildVoices(models: TTSModel[], shared: SharedVoice[], mine: Voi
     ),
   ];
   const all = [...(pools.has('studio') ? studio : []), ...(pools.has('free') ? FREE : [])];
-  return hidden.length ? all.filter((v) => !hidden.includes(v.id)) : all;
+  const byId = new Map(edits.map((e) => [e.id, e]));
+  return all
+    .filter((v) => !hidden.includes(v.id))
+    .map((v) => {
+      const e = byId.get(v.id);
+      return e ? { ...v, name: e.name || v.name, desc: e.desc || v.desc, featured: e.crown } : v;
+    });
 }
