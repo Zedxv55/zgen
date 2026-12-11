@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Loader2, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Crown, Eye, EyeOff, Loader2, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { PreviewAvatar } from '../../components/VoiceAvatar';
 import { VoiceRecorder } from '../../components/VoiceRecorder';
 import { requestSpeechGeneration } from '../../services/ttsClient';
@@ -8,6 +8,7 @@ import type { SharedVoice } from '../../types/studio';
 import { blobToDataUrl } from '../../utils/audioUtils';
 import { bestClip } from '../../utils/bestClip';
 import { BUILTIN_VOICE_SCRIPT } from '../../utils/studioLogic';
+import { saveSite, useSetSite, useSite } from '../../site/SiteContext';
 import { usePreview } from '../../utils/usePreview';
 import { RulesHelp } from './RulesHelp';
 
@@ -41,6 +42,26 @@ export const AdminVoices: React.FC<{ onError: (m: string) => void }> = ({ onErro
   const nextOrder = useRef(1);
   const jobNo = useRef(0);
   const preview = usePreview();
+  const site = useSite();
+  const setSite = useSetSite();
+  const crowned = (id: string) => site.studio.voiceEdits.some((e) => e.id === id && e.crown);
+
+  /** มงกุฎเก็บในเนื้อหาเว็บ ที่เดียวกับเสียงอื่นๆ */
+  const toggleCrown = async (v: SharedVoice) => {
+    const rest = site.studio.voiceEdits.filter((e) => e.id !== v.id);
+    const next = {
+      ...site,
+      studio: { ...site.studio, voiceEdits: crowned(v.id) ? rest : [...rest, { id: v.id, name: '', desc: '', crown: true }] },
+    };
+    setSite(next);
+    try {
+      await saveSite(next);
+    } catch (err) {
+      setSite(site);
+      if (isPermissionError(err)) setNeedRules(true);
+      else onError('บันทึกมงกุฎไม่สำเร็จ');
+    }
+  };
 
   useEffect(() => {
     listVoices(true)
@@ -58,7 +79,7 @@ export const AdminVoices: React.FC<{ onError: (m: string) => void }> = ({ onErro
       referenceAudioBase64: dataUrl || (await resolveAudio(v.audioUrl)),
       referenceText: v.referenceText || undefined,
     });
-    const previewUrl = await setPreview(v.id, res.audioBlob);
+    const previewUrl = await setPreview(v.id, res.audioBlob, v.previewUrl);
     setVoices((prev) => prev.map((x) => (x.id === v.id ? { ...x, previewUrl } : x)));
   };
 
@@ -242,6 +263,9 @@ export const AdminVoices: React.FC<{ onError: (m: string) => void }> = ({ onErro
                 />
               </div>
               <div className="flex items-center">
+                <button type="button" className={icon} aria-pressed={crowned(v.id)} aria-label={`มงกุฎ ${v.name}`} title="ติดมงกุฎ" onClick={() => void toggleCrown(v)}>
+                  <Crown className={`w-5 h-5 ${crowned(v.id) ? 'text-gold fill-current' : ''}`} />
+                </button>
                 <button type="button" className={icon} disabled={i === 0} onClick={() => void move(i, -1)} aria-label={`เลื่อน ${v.name} ขึ้น`}><ArrowUp className="w-5 h-5" /></button>
                 <button type="button" className={icon} disabled={i === voices.length - 1} onClick={() => void move(i, 1)} aria-label={`เลื่อน ${v.name} ลง`}><ArrowDown className="w-5 h-5" /></button>
                 <button type="button" className={icon} disabled={remaking === v.id} onClick={() => void remake(v)} aria-label={`ทำเสียงตัวอย่าง ${v.name} ใหม่`} title="ทำเสียงตัวอย่างใหม่">

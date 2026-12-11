@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { RotateCcw, Search, Trash2 } from 'lucide-react';
 import { WavePlayer } from '../components/WavePlayer';
 import { deleteGenerationRecord, fetchUserGenerations, formatThaiDate } from '../services/firestoreService';
-import { deleteClip, liveClips, type LocalClip } from '../services/localStore';
+import { isQuotaError } from '../services/publicInfo';
+import { deleteClip, getCache, liveClips, setCache, type LocalClip } from '../services/localStore';
 import { useSite } from '../site/SiteContext';
 import type { GenerationRecord, UserProfile } from '../types/studio';
 import { audioExtension } from '../utils/audioUtils';
@@ -26,11 +27,44 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onReuse }) => {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    fetchUserGenerations(user.uid)
-      .then((all) => setItems(all.filter((g) => g.status === 'success')))
-      .catch(() => setError('โหลดประวัติไม่สำเร็จ ลองรีเฟรชหน้านี้'))
-      .finally(() => setLoading(false));
-    liveClips(user.uid, history.keepMinutes).then(setClips).catch(() => {});
+    let live = true;
+    void (async () => {
+      const mine = await liveClips(user.uid, history.keepMinutes).catch((): LocalClip[] => []);
+      if (!live) return;
+      setClips(mine);
+      // เพิ่งสร้างในเครื่องนี้ ยังไม่อยู่ในรายการที่จำไว้
+      const withLocal = (list: GenerationRecord[]) => [
+        ...mine
+          .filter((c) => c.text && !list.some((g) => g.id === c.id))
+          .sort((a, b) => b.at - a.at)
+          .map((c) => ({ id: c.id, text: c.text, voice: c.voice || '', modelName: c.model || '', status: 'success', createdAt: new Date(c.at) }) as GenerationRecord),
+        ...list,
+      ];
+      const key = `history:${user.uid}`;
+      const saved = await getCache<{ at: number; items: GenerationRecord[] }>(key).catch(() => undefined);
+      if (!live) return;
+      if (saved) {
+        setItems(withLocal(saved.items));
+        setLoading(false);
+        if (Date.now() - saved.at < 300_000) return;
+      }
+      try {
+        const got = (await fetchUserGenerations(user.uid))
+          .filter((g) => g.status === 'success')
+          .map((g) => ({ ...g, createdAt: (g.createdAt as { toDate?: () => Date } | null)?.toDate?.() ?? g.createdAt }));
+        await setCache(key, { at: Date.now(), items: got }).catch(() => {});
+        if (live) setItems(withLocal(got));
+      } catch (err) {
+        if (!live) return;
+        if (!saved) setItems(withLocal([]));
+        if (!saved && !mine.length) setError(isQuotaError(err) && err instanceof Error ? err.message : 'โหลดประวัติไม่สำเร็จ ลองรีเฟรชหน้านี้');
+      } finally {
+        if (live) setLoading(false);
+      }
+    })();
+    return () => {
+      live = false;
+    };
   }, [user.uid, history.keepMinutes]);
 
   const urls = useMemo(() => new Map(clips.map((c) => [c.id, URL.createObjectURL(c.blob)])), [clips]);
@@ -45,6 +79,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onReuse }) => {
       await deleteGenerationRecord(g.id);
       await deleteClip(g.id).catch(() => {});
       setItems((prev) => prev.filter((x) => x.id !== g.id));
+      setClips((prev) => prev.filter((x) => x.id !== g.id));
+      await setCache(`history:${user.uid}`, { at: 0, items: items.filter((x) => x.id !== g.id) }).catch(() => {});
     } catch {
       setError('ลบไม่สำเร็จ ลองใหม่อีกครั้ง');
     }

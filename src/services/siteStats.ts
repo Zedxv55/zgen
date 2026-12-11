@@ -6,11 +6,10 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  Timestamp,
   updateDoc,
-  where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { dayKey, totalChars, type Usage } from '../utils/usageMath';
 
 /**
  * ตัวเลขผู้ใช้จริงบนหน้าปก
@@ -50,45 +49,31 @@ export function moreThan(n: number): number {
   return Math.max(0, Math.floor((n - 1) / step) * step);
 }
 
-/** นับใหม่ (แอดมินเท่านั้น) ข้ามถ้าเพิ่งนับไปไม่ถึงชั่วโมง chars = ยอดตัวอักษรล่าสุดจากหน้าสรุป (ไม่ส่ง = ใช้ค่าเดิม) */
-export async function refreshSiteStats(force = false, newChars?: number): Promise<SiteStats | null> {
+/** อัปเดตตัวเลขหน้าปก จากสถิติที่แอดมินอ่านไว้แล้ว นับจำนวนผู้ใช้ใหม่อย่างมากชั่วโมงละครั้ง */
+export async function refreshSiteStats(u: Usage, force = false): Promise<SiteStats | null> {
   const ref = doc(db, 'system', 'config');
   const snap = await getDoc(ref);
   const old = parseStats(snap.data()?.updatedBy as string | undefined);
-  const chars = newChars ?? old?.chars ?? 0;
-  const save = async (s: SiteStats) => {
-    const updatedBy = JSON.stringify({ u: s.users, c: s.clips, d: s.days, t: s.at, h: s.chars });
-    if (snap.exists()) await updateDoc(ref, { updatedBy, updatedAt: serverTimestamp() });
-    else await setDoc(ref, { allowSignups: true, announcement: '', updatedBy, updatedAt: serverTimestamp() });
-    return s;
-  };
-  if (!force && old && Date.now() / 1000 - old.at < 3600) return old.chars === chars ? old : save({ ...old, chars });
-
-  const count = async (q: Parameters<typeof getCountFromServer>[0]) => (await getCountFromServer(q)).data().count;
-  const gens = collection(db, 'generations');
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-  const dayStart = (i: number) => {
-    const d = new Date(midnight);
+  const stale = force || !old || Date.now() / 1000 - old.at >= 3600;
+  const perDay = new Map<string, number>();
+  let clips = 0;
+  for (const p of Object.values(u.people)) {
+    for (const [d, [n]] of Object.entries(p.days)) {
+      perDay.set(d, (perDay.get(d) || 0) + n);
+      clips += n;
+    }
+  }
+  const days = Array.from({ length: DAYS }, (_, i) => {
+    const d = new Date();
     d.setDate(d.getDate() - (DAYS - 1 - i));
-    return Timestamp.fromDate(d);
-  };
-  const [users, webClips, ...webDays] = await Promise.all([
-    count(query(collection(db, 'users'))),
-    count(query(gens, where('status', '==', 'success'))),
-    ...Array.from({ length: DAYS }, (_, i) =>
-      count(query(gens, where('createdAt', '>=', dayStart(i)), where('createdAt', '<', dayStart(i + 1))))
-    ),
-  ]);
-  // รวมการใช้ผ่าน API ถ้าอ่านได้
-  const api = collection(db, 'apiUsage');
-  const [apiClips, ...apiDays] = await Promise.all([
-    count(query(api)),
-    ...Array.from({ length: DAYS }, (_, i) =>
-      count(query(api, where('createdAt', '>=', dayStart(i)), where('createdAt', '<', dayStart(i + 1))))
-    ),
-  ]).catch(() => [0]);
-  const clips = webClips + apiClips;
-  const days = webDays.map((n, i) => n + (apiDays[i] || 0));
-  return save({ users, clips, chars, days, at: Math.floor(Date.now() / 1000) });
+    return perDay.get(dayKey(d)) || 0;
+  });
+  const chars = totalChars(u);
+  if (!stale && old.chars === chars && old.clips === clips) return old;
+  const users = stale ? (await getCountFromServer(query(collection(db, 'users')))).data().count : old.users;
+  const stats: SiteStats = { users, clips, chars, days, at: stale ? Math.floor(Date.now() / 1000) : old.at };
+  const updatedBy = JSON.stringify({ u: users, c: clips, d: days, t: stats.at, h: chars });
+  if (snap.exists()) await updateDoc(ref, { updatedBy, updatedAt: serverTimestamp() });
+  else await setDoc(ref, { allowSignups: true, announcement: '', updatedBy, updatedAt: serverTimestamp() });
+  return stats;
 }

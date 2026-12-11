@@ -6,7 +6,6 @@ import { type BrowserTab, VoiceBrowser } from '../components/VoiceBrowser';
 import { VoiceStage } from '../components/VoiceStage';
 import { WavePlayer } from '../components/WavePlayer';
 import { buildVoices, modelPool, type VoiceItem, type VoicePool } from '../data/voices';
-import { fetchUserGenerations } from '../services/firestoreService';
 import { cancelJob, enqueue, retryJob, useQueue } from '../services/queue';
 import { deleteMyVoice, liveClips, myVoices } from '../services/localStore';
 import { listVoices, resolveAudio } from '../services/voiceLibrary';
@@ -159,24 +158,14 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     myVoices(user.uid).then(setMine).catch(() => {});
   }, [user.uid]);
   useEffect(() => {
-    // เสียงที่ยังไม่หมดอายุ จับคู่กับข้อความในประวัติ รีเฟรชแล้วยังฟังได้
-    Promise.all([liveClips(user.uid, site.history.keepMinutes), fetchUserGenerations(user.uid)])
-      .then(([clips, records]) =>
+    // เสียงที่ยังไม่หมดอายุในเครื่องนี้ รีเฟรชแล้วยังฟังได้
+    liveClips(user.uid, site.history.keepMinutes)
+      .then((clips) =>
         setPast(
-          records.flatMap((g): Clip[] => {
-            const c = clips.find((x) => x.id === g.id);
-            return c
-              ? [{
-                  id: g.id,
-                  blob: c.blob,
-                  url: URL.createObjectURL(c.blob),
-                  text: g.text,
-                  voiceName: g.voice,
-                  modelName: publicModelName(g.modelName),
-                  when: new Date(c.at),
-                }]
-              : [];
-          })
+          clips
+            .filter((c) => c.text)
+            .sort((a, b) => b.at - a.at)
+            .map((c) => ({ id: c.id, blob: c.blob, url: URL.createObjectURL(c.blob), text: c.text || '', voiceName: c.voice || '', modelName: publicModelName(c.model || ''), when: new Date(c.at) }))
         )
       )
       .catch(() => {});

@@ -15,6 +15,7 @@ import {
   fetchEnabledModels,
   fetchSystemConfig,
 } from './services/firestoreService';
+import { publicInfo } from './services/publicInfo';
 import { clearQueue } from './services/queue';
 import { previewPage, useSite } from './site/SiteContext';
 import { parseStats } from './services/siteStats';
@@ -58,8 +59,8 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const loadConfig = async () => {
-    const cfg = await fetchSystemConfig();
+  const loadConfig = async (fresh = true) => {
+    const cfg = (!fresh && (await publicInfo())?.config) || (await fetchSystemConfig());
     setSystemConfig(cfg);
   };
 
@@ -69,7 +70,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    void loadConfig();
+    void loadConfig(false);
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         setUser(null);
@@ -174,7 +175,7 @@ export default function App() {
               user={user}
               models={models}
               onGenerated={() => {
-                if (auth.currentUser) {
+                if (auth.currentUser && !user.unlimited) {
                   void ensureUserProfile(auth.currentUser).then(setUser).catch(() => {});
                 }
               }}

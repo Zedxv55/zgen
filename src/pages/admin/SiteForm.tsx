@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { BUILTIN_IDS, FREE_IDS } from '../../data/voices';
+import { listVoices } from '../../services/voiceLibrary';
 import { NEW_ITEM, slugify } from '../../site/content';
 import { LABELS, LONG, SECTION_NAMES } from './siteLabels';
 
@@ -159,7 +160,11 @@ export const SiteField: React.FC<FieldProps> = ({ path, value, onChange }) => {
 };
 
 const ListField: React.FC<{ path: string; value: unknown[]; onChange: (v: unknown[]) => void }> = ({ path, value, onChange }) => {
-  const pick = PICK[path];
+  const [shared, setShared] = useState<Opt>([]);
+  useEffect(() => {
+    if (path === 'studio.shelfV1') listVoices().then((v) => setShared(v.map(({ id, name }) => ({ id, name })))).catch(() => {});
+  }, [path]);
+  const pick = PICK[path] && [...shared, ...PICK[path]];
   const fixed = path === 'cover.order';
   const swap = (i: number, j: number) => {
     const next = [...value];

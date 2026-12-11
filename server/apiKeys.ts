@@ -19,9 +19,8 @@ export async function checkApiKey(
 ): Promise<KeyCheck> {
   const hit = cache.get(keyHash);
   if (hit && hit.until > now) return { ok: true, uid: hit.uid };
-  cache.delete(keyHash);
-
-  const down: KeyCheck = { ok: false, status: 503, error: 'ตรวจคีย์ไม่สำเร็จชั่วคราว กรุณาลองใหม่อีกครั้ง' };
+  // ฐานข้อมูลล่ม: คีย์ที่เพิ่งใช้ได้ภายใน 12 ชั่วโมง ให้ใช้ต่อ
+  const down: KeyCheck = hit && now - hit.until < 43_200_000 ? { ok: true, uid: hit.uid } : { ok: false, status: 503, error: 'ตรวจคีย์ไม่สำเร็จชั่วคราว กรุณาลองใหม่อีกครั้ง' };
   let res: Response;
   try {
     res = await fetcher(`${docsUrl}/keyLookup/${keyHash}`);
@@ -33,6 +32,7 @@ export async function checkApiKey(
     ? ((await res.json()) as { fields?: { uid?: { stringValue?: string } } }).fields?.uid?.stringValue
     : undefined;
   if (!uid) {
+    cache.delete(keyHash);
     return {
       ok: false,
       status: 401,

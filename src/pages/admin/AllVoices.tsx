@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Crown, Eye, EyeOff, Search } from 'lucide-react';
 import { PreviewAvatar } from '../../components/VoiceAvatar';
 import { ALL_VOICES } from '../../data/voices';
@@ -9,13 +9,14 @@ import { usePreview } from '../../utils/usePreview';
 import { RulesHelp } from './RulesHelp';
 
 const PAGE = 40;
+const OURS = new Set(ALL_VOICES.map((v) => v.id));
 
 /** เปลี่ยนชื่อ คำอธิบาย ติดมงกุฎ หรือซ่อนเสียงของเว็บทั้ง 345 เสียง */
 export const AllVoices: React.FC<{ onNotice: (m: string) => void; onError: (m: string) => void }> = ({ onNotice, onError }) => {
   const site = useSite();
   const setSite = useSetSite();
   const preview = usePreview();
-  const [edits, setEdits] = useState<VoiceEdit[]>(site.studio.voiceEdits);
+  const [edits, setEdits] = useState<VoiceEdit[]>(() => site.studio.voiceEdits.filter((e) => OURS.has(e.id)));
   const [hidden, setHidden] = useState<string[]>(site.studio.hiddenVoices);
   const [search, setSearch] = useState('');
   const [only, setOnly] = useState<'all' | 'edited' | 'hidden'>('all');
@@ -23,7 +24,18 @@ export const AllVoices: React.FC<{ onNotice: (m: string) => void; onError: (m: s
   const [needRules, setNeedRules] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const dirty = JSON.stringify([edits, hidden]) !== JSON.stringify([site.studio.voiceEdits, site.studio.hiddenVoices]);
+  const savedEdits = site.studio.voiceEdits.filter((e) => OURS.has(e.id));
+  const dirty = JSON.stringify([edits, hidden]) !== JSON.stringify([savedEdits, site.studio.hiddenVoices]);
+
+  // เนื้อหาล่าสุดโหลดมาทีหลัง และยังไม่ได้แก้อะไร ให้ใช้ของล่าสุด
+  const base = useRef(JSON.stringify([savedEdits, site.studio.hiddenVoices]));
+  useEffect(() => {
+    if (JSON.stringify([edits, hidden]) === base.current) {
+      setEdits(savedEdits);
+      setHidden(site.studio.hiddenVoices);
+    }
+    base.current = JSON.stringify([savedEdits, site.studio.hiddenVoices]);
+  }, [site]);
   const q = search.trim().toLowerCase();
   const list = useMemo(
     () =>
@@ -51,7 +63,7 @@ export const AllVoices: React.FC<{ onNotice: (m: string) => void; onError: (m: s
   const save = async () => {
     setSaving(true);
     try {
-      const next = { ...site, studio: { ...site.studio, voiceEdits: edits, hiddenVoices: hidden } };
+      const next = { ...site, studio: { ...site.studio, voiceEdits: [...site.studio.voiceEdits.filter((e) => !OURS.has(e.id)), ...edits], hiddenVoices: hidden } };
       await saveSite(next);
       setSite(next);
       onNotice('บันทึกเสียงแล้ว');

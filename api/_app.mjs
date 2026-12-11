@@ -265,8 +265,7 @@ var cache = /* @__PURE__ */ new Map();
 async function checkApiKey(keyHash, docsUrl, fetcher = fetch, now = Date.now()) {
   const hit2 = cache.get(keyHash);
   if (hit2 && hit2.until > now) return { ok: true, uid: hit2.uid };
-  cache.delete(keyHash);
-  const down = { ok: false, status: 503, error: "\u0E15\u0E23\u0E27\u0E08\u0E04\u0E35\u0E22\u0E4C\u0E44\u0E21\u0E48\u0E2A\u0E33\u0E40\u0E23\u0E47\u0E08\u0E0A\u0E31\u0E48\u0E27\u0E04\u0E23\u0E32\u0E27 \u0E01\u0E23\u0E38\u0E13\u0E32\u0E25\u0E2D\u0E07\u0E43\u0E2B\u0E21\u0E48\u0E2D\u0E35\u0E01\u0E04\u0E23\u0E31\u0E49\u0E07" };
+  const down = hit2 && now - hit2.until < 432e5 ? { ok: true, uid: hit2.uid } : { ok: false, status: 503, error: "\u0E15\u0E23\u0E27\u0E08\u0E04\u0E35\u0E22\u0E4C\u0E44\u0E21\u0E48\u0E2A\u0E33\u0E40\u0E23\u0E47\u0E08\u0E0A\u0E31\u0E48\u0E27\u0E04\u0E23\u0E32\u0E27 \u0E01\u0E23\u0E38\u0E13\u0E32\u0E25\u0E2D\u0E07\u0E43\u0E2B\u0E21\u0E48\u0E2D\u0E35\u0E01\u0E04\u0E23\u0E31\u0E49\u0E07" };
   let res;
   try {
     res = await fetcher(`${docsUrl}/keyLookup/${keyHash}`);
@@ -276,6 +275,7 @@ async function checkApiKey(keyHash, docsUrl, fetcher = fetch, now = Date.now()) 
   if (res.status === 429 || res.status >= 500) return down;
   const uid = res.ok ? (await res.json()).fields?.uid?.stringValue : void 0;
   if (!uid) {
+    cache.delete(keyHash);
     return {
       ok: false,
       status: 401,
@@ -693,6 +693,50 @@ async function builtinReference(id) {
   }
   if (!audio) throw new Error(`\u0E44\u0E21\u0E48\u0E1E\u0E1A\u0E44\u0E1F\u0E25\u0E4C\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E15\u0E49\u0E19\u0E41\u0E1A\u0E1A ${voice.audioUrl}`);
   return { audio, text: voice.referenceText };
+}
+
+// server/publicData.ts
+async function getDoc(url) {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(8e3) });
+    if (!res.ok) return { status: res.status, fields: {} };
+    return { status: 200, fields: (await res.json()).fields || {} };
+  } catch {
+    return { status: 503, fields: {} };
+  }
+}
+var last = null;
+async function publicInfo(docsUrl) {
+  const [site, config] = await Promise.all([getDoc(`${docsUrl}/site/content`), getDoc(`${docsUrl}/system/config`)]);
+  const answered = (s) => s === 200 || s === 404 || s === 403;
+  if (!answered(site.status) || !answered(config.status)) return last && { info: last, fresh: false };
+  last = {
+    site: site.fields.json?.stringValue ?? null,
+    config: {
+      allowSignups: config.fields.allowSignups?.booleanValue ?? true,
+      announcement: config.fields.announcement?.stringValue ?? "",
+      updatedBy: config.fields.updatedBy?.stringValue ?? ""
+    }
+  };
+  return { info: last, fresh: true };
+}
+var VOICE_KEY = /^[A-Za-z0-9_-]{1,120}$/;
+var CHUNK = 7e5;
+async function voiceFile(key, docsUrl) {
+  let url = "";
+  for (let n = 0; n < 10; n++) {
+    const { status, fields } = await getDoc(`${docsUrl}/voiceAudio/${key}-${n}`);
+    if (status !== 200) {
+      if (n > 0 && status === 404) break;
+      return { status: status === 404 || status === 403 ? 404 : 503 };
+    }
+    const part = fields.data?.stringValue || "";
+    url += part;
+    if (part.length < CHUNK) break;
+  }
+  const m = /^data:(audio\/[a-z0-9.+-]+)(?:;[a-z0-9=]+)*;base64,/i.exec(url);
+  if (!m) return { status: 404 };
+  return { status: 200, mime: m[1], data: Buffer.from(url.slice(m[0].length), "base64") };
 }
 
 // src/site/legal.ts
@@ -1413,6 +1457,7 @@ var globalRateLimitBucket = [];
 var freeUserBuckets = /* @__PURE__ */ new Map();
 var freeGlobalBucket = [];
 var previewBucket = [];
+var voiceFileBucket = [];
 var modelSecret = () => process.env.MODEL_SECRET?.trim() || cleanApiKey(process.env.OPENROUTER_API_KEY) || "zgen-dev";
 var NonRetryableError = class extends Error {
 };
@@ -1527,11 +1572,14 @@ async function apiKeyUid(keyHash, res) {
   res.status(check.status).json({ error: check.error });
   return null;
 }
+var versionsHit = null;
 async function fetchPublicVersions() {
+  if (versionsHit && Date.now() - versionsHit.at < 6e4) return versionsHit.docs;
   const docs = await Promise.all(
     Object.keys(DEFAULT_ENGINES).map((id) => firestoreRestGetDoc("models", id).then(parseFirestoreDoc).catch(() => null))
   );
-  return docs.filter((d) => Boolean(d?.id));
+  versionsHit = { docs: docs.filter((d) => Boolean(d?.id)), at: Date.now() };
+  return versionsHit.docs;
 }
 function fromFirestoreValue(val) {
   if ("stringValue" in val) return val.stringValue;
@@ -1646,6 +1694,34 @@ function createApiApp() {
       return v ? [{ id, displayName: v.displayName, maxChars: v.maxChars, costPerChar: v.costPerChar }] : [];
     });
     res.json({ models });
+  });
+  app.get("/api/site", async (_req, res) => {
+    const r = await publicInfo(FIRESTORE_DOCS);
+    if (!r) {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(503).json({ error: "\u0E10\u0E32\u0E19\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E44\u0E21\u0E48\u0E27\u0E48\u0E32\u0E07\u0E0A\u0E31\u0E48\u0E27\u0E04\u0E23\u0E32\u0E27" });
+      return;
+    }
+    res.setHeader("Cache-Control", r.fresh ? "public, max-age=0, s-maxage=60, stale-while-revalidate=86400, stale-if-error=86400" : "public, max-age=0, s-maxage=30");
+    res.json(r.info);
+  });
+  app.get("/api/voice-file/:key", async (req, res) => {
+    const check = checkSlidingWindowRateLimit(voiceFileBucket, Date.now(), 60);
+    res.setHeader("Cache-Control", "no-store");
+    if (!VOICE_KEY.test(req.params.key) || !check.allowed) {
+      res.status(check.allowed ? 404 : 429).json({ error: "\u0E44\u0E21\u0E48\u0E1E\u0E1A\u0E44\u0E1F\u0E25\u0E4C\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E19\u0E35\u0E49" });
+      return;
+    }
+    voiceFileBucket = check.updatedTimestamps;
+    const f = await voiceFile(req.params.key, FIRESTORE_DOCS);
+    if (f.status !== 200 || !f.data || !f.mime) {
+      res.status(f.status).json({ error: "\u0E44\u0E21\u0E48\u0E1E\u0E1A\u0E44\u0E1F\u0E25\u0E4C\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E19\u0E35\u0E49" });
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=31536000, s-maxage=31536000, immutable");
+    res.setHeader("Content-Type", f.mime);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.end(f.data);
   });
   app.get("/api/voices", (_req, res) => {
     res.json({ voices: API_VOICES });

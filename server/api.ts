@@ -24,6 +24,7 @@ import {
 } from '../src/utils/studioLogic.js';
 import { API_KEY_PATTERN, checkApiKey, logApiUsage } from './apiKeys.js';
 import { API_VOICES, builtinReference, findApiVoice } from './apiVoices.js';
+import { publicInfo, VOICE_KEY, voiceFile } from './publicData.js';
 import { getSite } from './siteConfig.js';
 import { freeVoicePreview, isFreeVoice, prepareFreeText, synthesizeFree } from './freeTts.js';
 import { DEFAULT_ENGINES, ENGINE_FREE, isValidEngine, openEngine, resolveVersion, sealEngine, type VersionDoc } from './versions.js';
@@ -45,6 +46,7 @@ let globalRateLimitBucket: number[] = [];
 const freeUserBuckets = new Map<string, number[]>();
 let freeGlobalBucket: number[] = [];
 let previewBucket: number[] = [];
+let voiceFileBucket: number[] = [];
 
 /** กุญแจเข้ารหัสชื่อเครื่องเสียงใน Firestore */
 const modelSecret = () => process.env.MODEL_SECRET?.trim() || cleanApiKey(process.env.OPENROUTER_API_KEY) || 'zgen-dev';
@@ -197,11 +199,14 @@ async function apiKeyUid(keyHash: string, res: express.Response): Promise<string
 }
 
 /** รุ่นที่เปิดอยู่ สำหรับผู้เรียกด้วย API Key (กฎเปิดให้อ่านเฉพาะ zgen-* ที่เปิดใช้) */
+let versionsHit: { docs: VersionDoc[]; at: number } | null = null;
 async function fetchPublicVersions(): Promise<VersionDoc[]> {
+  if (versionsHit && Date.now() - versionsHit.at < 60_000) return versionsHit.docs;
   const docs = await Promise.all(
     Object.keys(DEFAULT_ENGINES).map((id) => firestoreRestGetDoc('models', id).then(parseFirestoreDoc).catch(() => null))
   );
-  return docs.filter((d) => Boolean(d?.id)) as unknown as VersionDoc[];
+  versionsHit = { docs: docs.filter((d) => Boolean(d?.id)) as unknown as VersionDoc[], at: Date.now() };
+  return versionsHit.docs;
 }
 
 function fromFirestoreValue(val: Record<string, unknown>): unknown {
@@ -337,6 +342,38 @@ export function createApiApp() {
       return v ? [{ id, displayName: v.displayName, maxChars: v.maxChars, costPerChar: v.costPerChar }] : [];
     });
     res.json({ models });
+  });
+
+  // GET /api/site — เนื้อหาเว็บและประกาศ (CDN จำไว้ 1 นาที ฐานข้อมูลล่มก็ยังส่งของเดิม)
+  app.get('/api/site', async (_req, res) => {
+    const r = await publicInfo(FIRESTORE_DOCS);
+    if (!r) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({ error: 'ฐานข้อมูลไม่ว่างชั่วคราว' });
+      return;
+    }
+    res.setHeader('Cache-Control', r.fresh ? 'public, max-age=0, s-maxage=60, stale-while-revalidate=86400, stale-if-error=86400' : 'public, max-age=0, s-maxage=30');
+    res.json(r.info);
+  });
+
+  // GET /api/voice-file/:key — ไฟล์เสียงในคลังของแอดมิน (ชื่อไม่ซ้ำและไม่เปลี่ยน จึงจำได้ตลอด)
+  app.get('/api/voice-file/:key', async (req, res) => {
+    const check = checkSlidingWindowRateLimit(voiceFileBucket, Date.now(), 60);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!VOICE_KEY.test(req.params.key) || !check.allowed) {
+      res.status(check.allowed ? 404 : 429).json({ error: 'ไม่พบไฟล์เสียงนี้' });
+      return;
+    }
+    voiceFileBucket = check.updatedTimestamps;
+    const f = await voiceFile(req.params.key, FIRESTORE_DOCS);
+    if (f.status !== 200 || !f.data || !f.mime) {
+      res.status(f.status).json({ error: 'ไม่พบไฟล์เสียงนี้' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable');
+    res.setHeader('Content-Type', f.mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(f.data);
   });
 
   // GET /api/voices — เสียงที่เรียกผ่าน API ได้

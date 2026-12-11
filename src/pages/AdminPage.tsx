@@ -18,6 +18,8 @@ import {
   saveSystemConfig,
   setDefaultModel,
 } from '../services/firestoreService';
+import { loadUsage } from '../services/usage';
+import { loadSite, useSetSite } from '../site/SiteContext';
 import { refreshSiteStats, type SiteStats } from '../services/siteStats';
 import { adminEngines, requestSpeechGeneration } from '../services/ttsClient';
 import type { ModelVoice, TTSModel, UserProfile } from '../types/studio';
@@ -75,6 +77,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+  const setSite = useSetSite();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -138,13 +141,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   };
 
   useEffect(() => {
-    // อัปเดตตัวเลขผู้ใช้จริงบนหน้าปก
-    refreshSiteStats()
-      .then((st) => {
-        setSiteStats(st);
-        onSystemConfigChanged();
-      })
-      .catch(() => {});
+    // แก้จากของล่าสุดเสมอ ไม่ใช่ของที่ CDN จำไว้
+    loadSite().then(setSite).catch(() => {});
     void loadAllAdminData();
   }, []);
 
@@ -766,14 +764,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <p className="text-sm font-medium text-white">ตัวเลขบนหน้าปก</p>
               <p className="text-[13px] text-zinc-400 mt-0.5">
                 {siteStats
-                  ? `ผู้ใช้ ${siteStats.users.toLocaleString()} คน สร้างเสียงสำเร็จ ${siteStats.clips.toLocaleString()} ครั้ง (นับใหม่เองเมื่อแอดมินเข้าหน้านี้)`
+                  ? `ผู้ใช้ ${siteStats.users.toLocaleString()} คน สร้างเสียงสำเร็จ ${siteStats.clips.toLocaleString()} ครั้ง (นับใหม่เองเมื่อเปิดหน้าสรุป)`
                   : 'นับจากฐานข้อมูลจริง'}
               </p>
             </div>
             <button
               type="button"
               onClick={() =>
-                refreshSiteStats(true)
+                loadUsage(undefined, true)
+                  .then((u) => refreshSiteStats(u, true))
                   .then((st) => {
                     setSiteStats(st);
                     onSystemConfigChanged();

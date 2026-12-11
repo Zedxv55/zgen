@@ -14,6 +14,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { isQuotaError } from './publicInfo';
 import { parseStats } from './siteStats';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type {
@@ -59,6 +60,30 @@ export async function saveSystemConfig(
   }
 }
 
+const profileKey = (uid: string) => `zgen:profile:${uid}`;
+
+function offlineProfile(u: User, admin: boolean): UserProfile {
+  try {
+    const saved = JSON.parse(localStorage.getItem(profileKey(u.uid)) || 'null') as UserProfile | null;
+    if (saved?.uid === u.uid) return saved;
+  } catch {
+    // อ่านไม่ได้ ใช้ค่าตั้งต้น
+  }
+  const email = u.email || '';
+  return {
+    uid: u.uid,
+    email,
+    displayName: u.displayName || email.split('@')[0] || 'ผู้ใช้งาน',
+    ...(u.photoURL ? { photoURL: u.photoURL } : {}),
+    role: admin ? 'admin' : 'user',
+    tokenBalance: 10000,
+    unlimited: true,
+    disabled: false,
+    createdAt: null,
+    updatedAt: null,
+  };
+}
+
 export async function ensureUserProfile(firebaseUser: User): Promise<UserProfile> {
   const path = `users/${firebaseUser.uid}`;
   const email = firebaseUser.email || '';
@@ -68,6 +93,8 @@ export async function ensureUserProfile(firebaseUser: User): Promise<UserProfile
   try {
     snap = await getDoc(doc(db, 'users', firebaseUser.uid));
   } catch (error) {
+    // โควตาฐานข้อมูลเต็ม: ให้เข้าใช้ต่อได้ด้วยข้อมูลที่จำไว้ (เซิร์ฟเวอร์ยังตรวจตัวตนทุกครั้งที่สร้างเสียง)
+    if (isQuotaError(error)) return offlineProfile(firebaseUser, isAdm);
     handleFirestoreError(error, OperationType.GET, path);
   }
 
@@ -76,10 +103,13 @@ export async function ensureUserProfile(firebaseUser: User): Promise<UserProfile
     if (profile.disabled && !isAdm) {
       throw new Error('บัญชีของคุณถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ');
     }
-    return {
-      ...profile,
-      role: isAdm ? 'admin' : profile.role,
-    };
+    const known = { ...profile, role: isAdm ? ('admin' as const) : profile.role };
+    try {
+      localStorage.setItem(profileKey(profile.uid), JSON.stringify({ ...known, createdAt: null, updatedAt: null }));
+    } catch {
+      // จำไม่ได้ก็ไม่เป็นไร
+    }
+    return known;
   }
 
   // Check if signups are allowed for new non-admin users
@@ -324,8 +354,8 @@ export async function activateApiKeys(keys: ApiKeyRecord[]): Promise<boolean> {
   try {
     await Promise.all(
       keys
-        .filter((k) => !k.revoked)
-        .map((k) => setDoc(doc(db, 'keyLookup', k.keyHash), { uid: k.uid, keyId: k.id, createdAt: serverTimestamp() }))
+        .filter((k) => !k.revoked && !localStorage.getItem(`zgen:key:${k.id}`))
+        .map((k) => setDoc(doc(db, 'keyLookup', k.keyHash), { uid: k.uid, keyId: k.id, createdAt: serverTimestamp() }).then(() => localStorage.setItem(`zgen:key:${k.id}`, '1')))
     );
     return true;
   } catch {

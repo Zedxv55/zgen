@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Crown, ImageDown, RefreshCw } from 'lucide-react';
 import { refreshSiteStats, type SiteStats } from '../../services/siteStats';
-import { dayKey, totalChars, loadUsage, maskEmail, rankPeople, type Usage } from '../../services/usage';
+import { dayKey, loadUsage, maskEmail, rankPeople, type Usage } from '../../services/usage';
 import { RulesHelp } from './RulesHelp';
 import { drawPoster } from './poster';
 
@@ -33,7 +33,7 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
     try {
       const u = await loadUsage(setReading, fresh);
       setUsage(u);
-      setSite(await refreshSiteStats(false, totalChars(u)));
+      setSite(await refreshSiteStats(u));
     } catch {
       onError('อ่านสถิติไม่สำเร็จ ลองใหม่อีกครั้ง');
     } finally {
@@ -222,7 +222,7 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
               ))}
             </ul>
           </details>
-          <button type="button" onClick={() => void load()} disabled={busy} className={`${chip(false)} flex items-center gap-2 disabled:opacity-50`}>
+          <button type="button" onClick={() => void load(true)} disabled={busy} className={`${chip(false)} flex items-center gap-2 disabled:opacity-50`}>
             <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} /> อัปเดต
           </button>
         </section>

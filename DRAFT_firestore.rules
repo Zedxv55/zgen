@@ -245,9 +245,11 @@ service cloud.firestore {
       allow delete: if isValidId(voiceId) && isAdmin();
     }
 
-    // เนื้อเสียงของคลังเสียงกลาง (โปรเจกต์นี้ไม่มี Storage) ผู้ใช้ที่ล็อกอินฟังได้ แอดมินเพิ่ม/ลบได้
+    // เนื้อเสียงของคลังเสียงกลาง (โปรเจกต์นี้ไม่มี Storage) คนที่รู้ชื่อไฟล์ฟังได้ แอดมินเพิ่ม/ลบได้
     match /voiceAudio/{chunkId} {
-      allow read: if isVerifiedUser();
+      // เปิดให้เซิร์ฟเวอร์อ่านแทนทุกคนแล้วให้ CDN จำ (ต้องรู้ชื่อไฟล์ ไล่ดูรายการไม่ได้)
+      allow get: if true;
+      allow list: if isVerifiedUser();
       allow create: if isValidId(chunkId) && isAdmin()
         && incoming().keys().hasOnly(['key', 'n', 'data', 'createdAt'])
         && incoming().key is string && incoming().key.size() <= 128

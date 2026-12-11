@@ -11,6 +11,9 @@ export interface LocalClip {
   uid: string;
   blob: Blob;
   at: number;
+  text?: string;
+  voice?: string;
+  model?: string;
 }
 
 type LocalVoice = Omit<VoiceProfile, 'createdAt'> & { at: number };

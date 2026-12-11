@@ -38,8 +38,10 @@ async function readNew(
   }
 }
 
-export async function loadUsage(onProgress?: (read: number) => void, fresh = false): Promise<Usage> {
-  const u = fresh ? empty() : (await getCache<Usage>(KEY).catch(() => undefined)) || empty();
+/** force = อ่านรายการใหม่ทันที ไม่งั้นใช้ของเดิมถ้าเพิ่งอ่านไม่ถึง 10 นาที */
+export async function loadUsage(onProgress?: (read: number) => void, force = false): Promise<Usage> {
+  const u = (await getCache<Usage>(KEY).catch(() => undefined)) || empty();
+  if (!force && u.at && Date.now() - u.at < 600_000) return u;
   let read = 0;
   await readNew(
     'generations',
