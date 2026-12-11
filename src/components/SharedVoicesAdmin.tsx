@@ -180,13 +180,13 @@ export const SharedVoicesAdmin: React.FC<SharedVoicesAdminProps> = ({ adminEmail
   };
 
   const inputCls =
-    'w-full bg-[#0B0D11] border border-white/[0.08] focus:border-amber-500/60 focus:outline-none rounded-lg px-3 py-2 text-sm text-white placeholder:text-zinc-500';
+    'w-full bg-[#000000] border border-white/[0.08] focus:border-brand-500/60 focus:outline-none rounded-lg px-3 py-2 text-sm text-white placeholder:text-zinc-500';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <form
         onSubmit={handleCreate}
-        className="lg:col-span-5 bg-[#13161D] border border-white/[0.08] rounded-xl p-5 space-y-4"
+        className="lg:col-span-5 bg-[#101012] border border-white/[0.08] rounded-xl p-5 space-y-4"
       >
         <div>
           <h2 className="text-base font-semibold text-white">เพิ่มเสียงเข้าคลัง</h2>
@@ -229,9 +229,9 @@ export const SharedVoicesAdmin: React.FC<SharedVoicesAdminProps> = ({ adminEmail
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="w-full px-4 py-2.5 text-xs font-medium bg-[#0B0D11] hover:bg-white/[0.04] border border-dashed border-white/20 rounded-lg text-zinc-300 flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full px-4 py-2.5 text-xs font-medium bg-[#000000] hover:bg-white/[0.04] border border-dashed border-white/20 rounded-lg text-zinc-300 flex items-center justify-center gap-2 cursor-pointer"
           >
-            <Upload className="w-4 h-4 text-amber-400" />
+            <Upload className="w-4 h-4 text-brand-400" />
             <span>เลือกไฟล์ MP3 หรือ WAV</span>
           </button>
           <VoiceRecorder onRecorded={(blob) => void acceptAudio(blob, 'อัดจากไมค์')} onError={setError} />
@@ -254,7 +254,7 @@ export const SharedVoicesAdmin: React.FC<SharedVoicesAdminProps> = ({ adminEmail
         <button
           type="submit"
           disabled={saving}
-          className="w-full px-4 py-2.5 text-sm font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-50 rounded-lg flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full px-4 py-2.5 text-sm font-semibold bg-brand-500 text-zinc-950 hover:bg-brand-400 disabled:opacity-50 rounded-lg flex items-center justify-center gap-2 cursor-pointer"
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
           <span>{saving ? 'กำลังบันทึก...' : 'เพิ่มเข้าคลังเสียง'}</span>
@@ -265,12 +265,12 @@ export const SharedVoicesAdmin: React.FC<SharedVoicesAdminProps> = ({ adminEmail
         <h2 className="text-base font-semibold text-white">เสียงในคลัง ({voices.length})</h2>
         {loading && <p className="text-xs text-zinc-400">กำลังโหลด...</p>}
         {!loading && voices.length === 0 && (
-          <p className="text-sm text-zinc-400 bg-[#13161D] border border-white/[0.08] rounded-xl p-5">
+          <p className="text-sm text-zinc-400 bg-[#101012] border border-white/[0.08] rounded-xl p-5">
             ยังไม่มีเสียงในคลัง เพิ่มเสียงแรกได้จากฟอร์มด้านซ้าย
           </p>
         )}
         {voices.map((v, i) => (
-          <div key={v.id} className="bg-[#13161D] border border-white/[0.08] rounded-xl p-4 space-y-3">
+          <div key={v.id} className="bg-[#101012] border border-white/[0.08] rounded-xl p-4 space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-white truncate">
@@ -306,7 +306,7 @@ export const SharedVoicesAdmin: React.FC<SharedVoicesAdminProps> = ({ adminEmail
                   type="button"
                   onClick={() => void makePreview(v)}
                   disabled={previewingId === v.id}
-                  className="text-amber-400 hover:text-amber-300 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  className="text-brand-400 hover:text-brand-300 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   {previewingId === v.id ? 'กำลังทำ...' : 'ทำเสียงตัวอย่างใหม่'}
                 </button>

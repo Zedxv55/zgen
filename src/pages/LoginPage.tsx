@@ -1,105 +1,190 @@
 import React from 'react';
+import { Loader2, Pause, Play } from 'lucide-react';
+import { CoverTimeline } from '../components/CoverTimeline';
+import { Logo } from '../components/Logo';
+import { ALL_VOICE_COUNT } from '../data/voices';
+import { moreThan, type SiteStats } from '../services/siteStats';
+import { usePreview } from '../utils/usePreview';
+import { voiceColor } from '../utils/voiceColor';
 
 interface LoginPageProps {
   onLogin: () => void;
   loading: boolean;
   error?: string;
   announcement?: string;
+  stats: SiteStats | null;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({
-  onLogin,
-  loading,
-  error,
-  announcement,
-}) => {
-  return (
-    <div className="min-h-screen bg-[#0B0D11] text-[#F4F4F5] flex flex-col">
-      {announcement && announcement.trim().length > 0 && (
-        <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-2.5 text-center text-xs sm:text-sm text-amber-200">
-          <span className="font-medium text-amber-400 mr-2">ประกาศ:</span>
-          <span>{announcement}</span>
-        </div>
-      )}
+const JOBS: Array<{ job: string; id: string; voice: string; url: string }> = [
+  { job: 'เล่าเรื่อง', id: 'builtin-atlas', voice: 'Atlas', url: '/voices/atlas.mp3?v=2' },
+  { job: 'คลิปสั้น', id: 'th-06', voice: 'ใบเฟิร์น', url: '/api/voice-preview/th-06' },
+  { job: 'อ่านข่าว', id: 'th-03', voice: 'กวิน', url: '/api/voice-preview/th-03' },
+  { job: 'โฆษณา', id: 'th-07', voice: 'เจตน์', url: '/api/voice-preview/th-07' },
+  { job: 'สอนหนังสือ', id: 'th-11', voice: 'ครูภูมิ', url: '/api/voice-preview/th-11' },
+  { job: 'พากย์การ์ตูน', id: 'th-08', voice: 'มะลิ', url: '/api/voice-preview/th-08' },
+];
 
-      <header className="px-6 sm:px-10 py-5 border-b border-white/[0.06] flex items-center justify-between gap-8">
-        <div className="flex items-center gap-2.5">
-          <img src="/logo-256.png" alt="" aria-hidden="true" className="w-9 h-9 object-contain shrink-0" />
-          <span className="font-semibold text-base tracking-tight text-white whitespace-nowrap">
-            zgen
-          </span>
+const GoogleIcon = () => (
+  <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+    <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+  </svg>
+);
+
+/** ตัวเลขผู้ใช้จริงกับไทม์ไลน์การใช้งาน 14 วัน (นับจากฐานข้อมูล ดู services/siteStats.ts) */
+const Usage: React.FC<{ stats: SiteStats }> = ({ stats }) => {
+  const floor = moreThan(stats.users);
+  const top = Math.max(...stats.days, 1);
+  const dayOf = (i: number) => {
+    const d = new Date(stats.at * 1000);
+    d.setDate(d.getDate() - (stats.days.length - 1 - i));
+    return d;
+  };
+  return (
+    <section className="px-5 sm:px-10 py-20 sm:py-28 grid lg:grid-cols-[auto_1fr] gap-x-20 gap-y-12 items-end">
+      <div>
+        <p className="text-xl sm:text-2xl text-zinc-300">{floor ? 'มีคนใช้จริงแล้วมากกว่า' : 'มีคนใช้จริงแล้ว'}</p>
+        <p className="font-bold leading-[1.15] tabular-nums whitespace-nowrap">
+          <span className="text-[clamp(96px,15vw,220px)]">{(floor || stats.users).toLocaleString()}</span>
+          <span className="text-4xl sm:text-5xl ml-4">คน</span>
+        </p>
+        <p className="text-lg text-zinc-400">สร้างเสียงสำเร็จไปแล้ว {stats.clips.toLocaleString()} ครั้ง</p>
+      </div>
+      <figure className="min-w-0">
+        <div className="flex items-end gap-1 sm:gap-2 h-44 sm:h-60">
+          {stats.days.map((n, i) => (
+            <div key={i} className="group flex-1 h-full flex flex-col justify-end items-center">
+              <span className="text-[13px] text-zinc-400 tabular-nums mb-1.5">{n > 0 ? n.toLocaleString() : ''}</span>
+              <span
+                className={`w-full rounded-t-md ${i === stats.days.length - 1 ? 'bg-white' : 'bg-zinc-600'}`}
+                style={{ height: `${Math.max(1.5, (n / top) * 82)}%` }}
+              />
+            </div>
+          ))}
         </div>
-        <span className="text-xs text-zinc-400 whitespace-nowrap hidden sm:inline">
-          สร้างเสียงพูดและโคลนเสียงภาษาไทย
-        </span>
+        <figcaption className="flex justify-between border-t border-zinc-700 pt-2 text-sm text-zinc-400">
+          <span>{dayOf(0).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}</span>
+          <span>การใช้งานต่อวัน</span>
+          <span>{dayOf(stats.days.length - 1).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}</span>
+        </figcaption>
+      </figure>
+    </section>
+  );
+};
+
+export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, announcement, stats }) => {
+  const preview = usePreview();
+
+  return (
+    <div className="min-h-screen bg-black text-white overflow-x-clip">
+      {announcement?.trim() && <p className="bg-white text-black text-center text-sm px-5 py-2.5">{announcement}</p>}
+
+      <header className="px-5 sm:px-10 h-[72px] flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Logo size={38} />
+          <span className="text-2xl font-bold">zgen</span>
+        </div>
+        <button
+          type="button"
+          onClick={onLogin}
+          disabled={loading}
+          className="h-11 px-5 rounded-xl border border-white/25 hover:border-white text-[15px] font-medium cursor-pointer disabled:opacity-60"
+        >
+          เข้าสู่ระบบ
+        </button>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 py-12">
-        <div className="max-w-xl w-full space-y-8">
-          <div className="space-y-4">
-            <img src="/logo-256.png" alt="โลโก้ zgen" className="w-24 h-24 sm:w-28 sm:h-28 object-contain" />
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white leading-tight [text-wrap:balance]">
-              เปลี่ยนข้อความเป็นเสียงพูดธรรมชาติ และโคลนเสียงของคุณในสตูดิโอเดียว
-            </h1>
-            <p className="text-sm sm:text-base text-zinc-400 leading-relaxed">
-              รองรับอารมณ์การพูดภาษาไทยและอังกฤษ บันทึกเสียงต้นแบบจากไมโครโฟน พร้อม API ส่วนตัวสำหรับเชื่อมต่อบอทและระบบอัตโนมัติ
+      <main>
+        <section className="px-5 sm:px-10 pt-8 sm:pt-10">
+          <h1 className="font-bold text-[clamp(58px,10.4vw,168px)] leading-[1.42] sm:leading-[1.16] -mt-4 sm:mt-0 [text-wrap:balance]">
+            พิมพ์มา เดี๋ยวพูดให้
+          </h1>
+          <div className="mt-5 sm:mt-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <p className="text-lg sm:text-xl text-zinc-300 leading-relaxed max-w-[44em] [text-wrap:balance]">
+              เปลี่ยนข้อความเป็นเสียงพูดในไม่กี่วินาที เลือกได้ {ALL_VOICE_COUNT} เสียง ลองกดฟังข้างล่างได้เลย ไม่ต้องสมัคร
             </p>
-          </div>
-
-          <div className="bg-[#13161D] border border-white/[0.08] rounded-xl p-6 space-y-5">
-            {error && (
-              <div
-                role="alert"
-                className="bg-red-500/10 border border-red-500/30 rounded-lg px-4 py-3 text-sm text-red-200"
+            <div className="shrink-0">
+              <button
+                type="button"
+                onClick={onLogin}
+                disabled={loading}
+                className="w-full sm:w-auto h-16 px-8 rounded-2xl bg-white hover:bg-zinc-200 text-black text-lg font-semibold flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60 transition-colors"
               >
-                {error}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={onLogin}
-              disabled={loading}
-              className="w-full px-5 py-3.5 text-sm font-semibold bg-white text-zinc-950 hover:bg-zinc-100 disabled:opacity-60 rounded-lg transition-colors flex items-center justify-center gap-3 cursor-pointer"
-            >
-              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#4285F4"
-                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                />
-              </svg>
-              <span>{loading ? 'กำลังเชื่อมต่อบัญชี Google...' : 'เข้าสู่ระบบด้วย Google'}</span>
-            </button>
-
-            <div className="pt-3 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-zinc-400">
-              <div>
-                <p className="font-medium text-zinc-200">สร้างเสียงพูดทันที</p>
-                <p className="mt-0.5">เลือกเสียงและใส่อารมณ์ได้</p>
-              </div>
-              <div>
-                <p className="font-medium text-zinc-200">โคลนเสียงจากไมค์</p>
-                <p className="mt-0.5">อัปโหลดหรืออัด 10–60 วินาที</p>
-              </div>
-              <div>
-                <p className="font-medium text-zinc-200">REST API สำหรับ AI</p>
-                <p className="mt-0.5">สร้างคีย์เชื่อมต่อระบบได้ทันที</p>
-              </div>
+                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <GoogleIcon />}
+                {loading ? 'กำลังเข้าสู่ระบบ' : 'เริ่มใช้ด้วย Google'}
+              </button>
+              {error && (
+                <p role="alert" className="mt-3 max-w-sm text-[15px] text-red-300">
+                  {error}
+                </p>
+              )}
             </div>
           </div>
-        </div>
+        </section>
+
+        <section className="px-5 sm:px-10 pt-12 sm:pt-14" aria-label="ฟังตัวอย่างเสียง">
+          <CoverTimeline />
+        </section>
+
+        {stats && stats.users > 0 && <Usage stats={stats} />}
+
+        <section className="pt-20 sm:pt-28">
+          <h2 className="px-5 sm:px-10 text-xl sm:text-2xl text-zinc-300 pb-5">มีเสียงสำหรับงานแบบไหนบ้าง</h2>
+          <ul className="border-t border-white/15">
+            {JOBS.map((j) => {
+              const state = preview.stateOf(j.id);
+              const on = state !== 'idle';
+              return (
+                <li key={j.id} className="border-b border-white/15">
+                  <button
+                    type="button"
+                    onClick={() => preview.toggle(j.id, j.url)}
+                    aria-label={`${on ? 'หยุด' : 'ฟัง'}เสียง ${j.voice} สำหรับ${j.job}`}
+                    style={{ ['--c' as string]: voiceColor(j.id) }}
+                    className={`w-full px-5 sm:px-10 py-4 sm:py-5 flex items-center justify-between gap-4 text-left cursor-pointer transition-colors duration-200 hover:bg-[var(--c)] hover:text-black focus-visible:bg-[var(--c)] focus-visible:text-black ${
+                      on ? 'bg-[var(--c)] text-black' : ''
+                    }`}
+                  >
+                    <span className="text-[clamp(34px,5.6vw,76px)] font-bold leading-[1.3]">{j.job}</span>
+                    <span className="flex items-center gap-3 sm:gap-4 text-base sm:text-xl font-medium whitespace-nowrap">
+                      {preview.failedId === j.id ? 'ลองใหม่อีกครั้ง' : j.voice}
+                      <span className="w-12 h-12 rounded-full bg-white text-black grid place-items-center">
+                        {state === 'loading' ? (
+                          <Loader2 className="w-5 h-5 animate-spin" />
+                        ) : on ? (
+                          <Pause className="w-5 h-5 fill-current" />
+                        ) : (
+                          <Play className="w-5 h-5 fill-current ml-0.5" />
+                        )}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <section className="m-5 sm:m-10 mt-20 sm:mt-28 rounded-[28px] bg-white text-black px-6 sm:px-14 py-14 sm:py-20 flex flex-col lg:flex-row lg:items-end justify-between gap-10">
+          <p className="text-[clamp(40px,6.4vw,96px)] font-bold leading-[1.2] [text-wrap:balance]">ประโยคแรกของคุณ อยากให้ใครพูด</p>
+          <button
+            type="button"
+            onClick={onLogin}
+            disabled={loading}
+            className="shrink-0 h-16 px-8 rounded-2xl bg-black hover:bg-zinc-800 text-white text-lg font-semibold flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
+          >
+            <GoogleIcon />
+            เริ่มใช้ด้วย Google
+          </button>
+        </section>
       </main>
+
+      <footer className="px-5 sm:px-10 pb-10 flex items-center gap-3 text-sm text-zinc-400">
+        <Logo size={24} />
+        zgen อ่านว่า ซีเจน
+      </footer>
     </div>
   );
 };

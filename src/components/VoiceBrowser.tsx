@@ -27,11 +27,11 @@ const PAGE = 36;
 const POPULAR = ['en', 'ja', 'ko', 'zh', 'lo', 'vi', 'my', 'km', 'id', 'ms', 'fr', 'de', 'es'];
 const rank = (lang: string) => (POPULAR.indexOf(lang) + 1 || 99);
 const chip = (on: boolean) =>
-  `h-9 px-3.5 rounded-full text-[13px] whitespace-nowrap transition-colors cursor-pointer border ${
+  `h-11 px-4 rounded-full text-[15px] whitespace-nowrap transition-colors cursor-pointer border ${
     on ? 'bg-zinc-100 text-zinc-950 border-zinc-100 font-medium' : 'border-white/10 text-zinc-300 hover:border-white/25 hover:text-white'
   }`;
 const selectCls =
-  'h-9 rounded-full bg-[#0B0D11] border border-white/10 hover:border-white/25 pl-3.5 pr-8 text-[13px] text-zinc-200 cursor-pointer focus:outline-none focus-visible:border-amber-400';
+  'h-11 rounded-full bg-[#000000] border border-white/10 hover:border-white/25 pl-4 pr-8 text-[15px] text-zinc-200 cursor-pointer focus:outline-none focus-visible:border-brand-400';
 
 export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
   const { tab, onTab, onClose, voices, poolNames, selectedId, favorites } = props;
@@ -96,12 +96,12 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
       onClose={onClose}
       onClick={(e) => e.target === dialog.current && dialog.current?.close()}
       aria-label="เลือกเสียง"
-      className="m-0 sm:m-auto p-0 w-full max-w-none sm:w-[min(1060px,94vw)] h-dvh max-h-none sm:h-[min(820px,90dvh)] sm:rounded-2xl bg-[#12151B] text-zinc-100 sm:border border-white/10 backdrop:bg-black/70"
+      className="m-0 sm:m-auto p-0 w-full max-w-none sm:w-[min(1120px,94vw)] h-dvh max-h-none sm:h-[min(820px,90dvh)] sm:rounded-[28px] bg-[#131315] text-zinc-100 backdrop:bg-black/80"
     >
       <div className="h-full flex flex-col">
         <header className="px-4 sm:px-6 pt-4 pb-3 space-y-3 border-b border-white/[0.08]">
           <div className="flex items-center gap-2">
-            <div role="tablist" aria-label="กลุ่มเสียง" className="flex gap-5 overflow-x-auto flex-1 min-w-0">
+            <div role="tablist" aria-label="กลุ่มเสียง" className="flex gap-5 overflow-x-auto flex-1 min-w-0 [scrollbar-width:none]">
               {tabs.map(([id, label]) => (
                 <button
                   key={id}
@@ -113,8 +113,8 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
                     setCat('');
                     setPool('all');
                   }}
-                  className={`py-2 text-[15px] whitespace-nowrap cursor-pointer border-b-2 ${
-                    tab === id ? 'border-amber-400 text-white font-semibold' : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                  className={`py-2 text-lg whitespace-nowrap cursor-pointer border-b-2 ${
+                    tab === id ? 'border-brand-400 text-white font-semibold' : 'border-transparent text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   {label}
@@ -137,7 +137,7 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="ค้นหาชื่อ น้ำเสียง หรือภาษา"
                     aria-label="ค้นหาเสียง"
-                    className="w-full h-9 bg-[#0B0D11] border border-white/10 focus:border-amber-400/70 focus:outline-none rounded-full pl-10 pr-4 text-sm placeholder:text-zinc-500"
+                    className="w-full h-11 bg-[#000000] border border-white/10 focus:border-brand-400/70 focus:outline-none rounded-full pl-10 pr-4 text-base placeholder:text-zinc-500"
                   />
                 </div>
                 {tab === 'world' && (
@@ -167,7 +167,7 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
                 )}
               </div>
               {cats.length > 1 && (
-                <div className="flex gap-2 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 pb-0.5" role="group" aria-label="หมวดหมู่">
+                <div className="flex gap-2 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 pb-0.5 [scrollbar-width:none]" role="group" aria-label="หมวดหมู่">
                   <button type="button" aria-pressed={!cat} onClick={() => setCat('')} className={chip(!cat)}>
                     ทุกหมวด
                   </button>
@@ -208,18 +208,18 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
               return (
                 <li
                   key={v.id}
-                  className={`relative flex items-center gap-3 p-3 rounded-xl border transition-colors ${
-                    on ? 'border-amber-400/70 bg-amber-400/[0.07]' : 'border-white/[0.08] hover:border-white/20 bg-white/[0.02]'
+                  className={`relative flex items-center gap-3.5 p-3 rounded-2xl border-2 transition-colors ${
+                    on ? 'border-white bg-white/10' : 'border-transparent bg-white/[0.06] hover:bg-white/[0.12]'
                   }`}
                 >
                   <div className="relative z-10">
-                    <PreviewAvatar id={v.id} name={v.name} featured={v.featured} state={preview.stateOf(v.id)} onToggle={() => preview.toggle(v.id, v.previewUrl)} />
+                    <PreviewAvatar id={v.id} name={v.name} size={52} state={preview.stateOf(v.id)} onToggle={() => preview.toggle(v.id, v.previewUrl)} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1.5 text-sm font-medium text-white">
-                      {v.featured && <Crown className="w-3.5 h-3.5 shrink-0 text-amber-400" aria-label="เสียงเด่น" />}
+                    <p className="flex items-center gap-1.5 text-base font-semibold text-white">
+                      {v.featured && <Crown className="w-4 h-4 shrink-0 text-gold fill-current" aria-label="เสียงเด่น" />}
                       <span className="truncate">{v.name}</span>
-                      {on && <Check className="w-4 h-4 shrink-0 text-amber-400" aria-label="เลือกอยู่" />}
+                      {on && <Check className="w-4 h-4 shrink-0 text-brand-400" aria-label="เลือกอยู่" />}
                     </p>
                     <p className="text-[13px] text-zinc-400 truncate">
                       {preview.failedId === v.id ? 'เล่นตัวอย่างไม่ได้ ลองอีกครั้ง' : v.desc || [v.langName, v.region].filter(Boolean).join(' · ')}
@@ -232,15 +232,15 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
                     type="button"
                     onClick={() => props.onSelect(v)}
                     aria-label={`ใช้เสียง ${v.name}`}
-                    className="absolute inset-0 rounded-xl cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+                    className="absolute inset-0 rounded-xl cursor-pointer focus-visible:outline-2 focus-visible:outline-brand-400"
                   />
                   {v.kind === 'mine' ? (
-                    <button type="button" onClick={() => props.onDeleteMine(v.id)} aria-label={`ลบเสียง ${v.name}`} className="relative z-10 w-9 h-9 grid place-items-center text-zinc-500 hover:text-red-400 cursor-pointer">
+                    <button type="button" onClick={() => props.onDeleteMine(v.id)} aria-label={`ลบเสียง ${v.name}`} className="relative z-10 w-11 h-11 -mr-1.5 grid place-items-center text-zinc-400 hover:text-red-400 cursor-pointer">
                       <Trash2 className="w-4 h-4" />
                     </button>
                   ) : (
-                    <button type="button" onClick={() => props.onToggleFavorite(v.id)} aria-pressed={fav} aria-label={`เก็บเสียง ${v.name} ไว้ที่ชอบ`} className="relative z-10 w-9 h-9 grid place-items-center text-zinc-500 hover:text-white cursor-pointer">
-                      <Heart className={`w-4 h-4 ${fav ? 'fill-amber-400 text-amber-400' : ''}`} />
+                    <button type="button" onClick={() => props.onToggleFavorite(v.id)} aria-pressed={fav} aria-label={`เก็บเสียง ${v.name} ไว้ที่ชอบ`} className="relative z-10 w-11 h-11 -mr-1.5 grid place-items-center text-zinc-400 hover:text-white cursor-pointer">
+                      <Heart className={`w-4 h-4 ${fav ? 'fill-brand-400 text-brand-400' : ''}`} />
                     </button>
                   )}
                 </li>

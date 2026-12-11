@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { AppShell } from './components/AppShell';
+import { Logo } from './components/Logo';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { auth, googleProvider } from './lib/firebase';
 import { ApiKeysPage } from './pages/ApiKeysPage';
@@ -13,6 +14,7 @@ import {
   fetchEnabledModels,
   fetchSystemConfig,
 } from './services/firestoreService';
+import { parseStats } from './services/siteStats';
 import type { AppPage, SystemConfig, TTSModel, UserProfile } from './types/studio';
 import { isAdminEmail } from './utils/studioLogic';
 
@@ -121,8 +123,9 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#0B0D11] text-zinc-400 flex items-center justify-center text-sm">
-        กำลังโหลด zgen...
+      <div className="min-h-screen bg-black grid place-items-center">
+        <Logo size={56} className="animate-pulse" />
+        <span className="sr-only">กำลังโหลด zgen</span>
       </div>
     );
   }
@@ -135,6 +138,7 @@ export default function App() {
           loading={loginLoading}
           error={loginError}
           announcement={systemConfig.announcement}
+          stats={parseStats(systemConfig.updatedBy)}
         />
       ) : (
         <AppShell

@@ -83,7 +83,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
 
   return (
     <div
-      className={`bg-[#13161D] border border-white/[0.08] rounded-xl ${
+      className={`bg-[#101012] border border-white/[0.08] rounded-xl ${
         compact ? 'p-3' : 'p-4'
       } space-y-2.5`}
     >
@@ -103,7 +103,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           type="button"
           onClick={togglePlay}
           aria-label={playing ? 'หยุดชั่วคราว' : 'เล่นเสียง'}
-          className="w-10 h-10 shrink-0 rounded-lg bg-amber-500 text-zinc-950 hover:bg-amber-400 transition-colors flex items-center justify-center cursor-pointer"
+          className="w-10 h-10 shrink-0 rounded-lg bg-brand-500 text-zinc-950 hover:bg-brand-400 transition-colors flex items-center justify-center cursor-pointer"
         >
           {playing ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
         </button>
@@ -117,7 +117,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             value={currentTime}
             onChange={handleSeek}
             aria-label="เลื่อนตำแหน่งเสียง"
-            className="w-full accent-amber-500 h-1.5 bg-zinc-800 rounded-lg cursor-pointer"
+            className="w-full accent-brand-500 h-1.5 bg-zinc-800 rounded-lg cursor-pointer"
           />
           <span className="text-xs font-mono tabular-nums text-zinc-400 whitespace-nowrap shrink-0">
             {formatTime(currentTime)} / {formatTime(duration)}

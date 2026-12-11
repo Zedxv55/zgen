@@ -17,12 +17,12 @@ export const TokensPage: React.FC<TokensPageProps> = ({ user, models }) => {
       </div>
 
       {/* Main Balance Focal Panel */}
-      <div className="bg-[#13161D] border border-white/[0.08] rounded-xl p-8 sm:p-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+      <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-8 sm:p-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
         <div className="space-y-2">
           <p className="text-xs font-medium text-zinc-400">ยอดโทเค็นคงเหลือของคุณ</p>
           {user.unlimited ? (
             <div className="flex items-baseline gap-4">
-              <span className="text-6xl sm:text-7xl font-bold text-amber-400 leading-none select-none">
+              <span className="text-6xl sm:text-7xl font-bold text-brand-400 leading-none select-none">
                 ∞
               </span>
               <span className="text-xl sm:text-2xl font-semibold text-white">
@@ -31,7 +31,7 @@ export const TokensPage: React.FC<TokensPageProps> = ({ user, models }) => {
             </div>
           ) : (
             <div className="flex items-baseline gap-3">
-              <span className="text-4xl sm:text-5xl font-bold font-mono tabular-nums text-amber-400">
+              <span className="text-4xl sm:text-5xl font-bold font-mono tabular-nums text-brand-400">
                 {user.tokenBalance.toLocaleString()}
               </span>
               <span className="text-base text-zinc-300">โทเค็น</span>
@@ -44,7 +44,7 @@ export const TokensPage: React.FC<TokensPageProps> = ({ user, models }) => {
           </p>
         </div>
 
-        <div className="bg-[#0B0D11] border border-white/[0.06] rounded-lg px-5 py-4 space-y-1 shrink-0">
+        <div className="bg-[#000000] border border-white/[0.06] rounded-lg px-5 py-4 space-y-1 shrink-0">
           <p className="text-xs text-zinc-400">ยอดโทเค็นสะสมในบัญชี</p>
           <p className="text-lg font-mono tabular-nums font-semibold text-zinc-100">
             {user.tokenBalance.toLocaleString()} โทเค็น
@@ -56,7 +56,7 @@ export const TokensPage: React.FC<TokensPageProps> = ({ user, models }) => {
       </div>
 
       {/* Model Pricing Table */}
-      <div className="bg-[#13161D] border border-white/[0.08] rounded-xl overflow-hidden">
+      <div className="bg-[#101012] border border-white/[0.08] rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-white/[0.08]">
           <h2 className="text-sm font-semibold text-white">อัตราโทเค็นแยกตามรุ่น</h2>
         </div>
@@ -83,7 +83,7 @@ export const TokensPage: React.FC<TokensPageProps> = ({ user, models }) => {
                   <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-zinc-300">
                     {m.maxChars.toLocaleString()} ตัวอักษร
                   </td>
-                  <td className="py-3 px-5 text-right font-mono tabular-nums text-xs text-amber-300">
+                  <td className="py-3 px-5 text-right font-mono tabular-nums text-xs text-brand-300">
                     {m.costPerChar === 0 ? 'ฟรี (0)' : m.costPerChar}
                   </td>
                 </tr>

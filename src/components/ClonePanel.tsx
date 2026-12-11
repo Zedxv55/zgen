@@ -78,7 +78,7 @@ export const ClonePanel: React.FC<ClonePanelProps> = ({ uid, isAdmin, onCreated 
       <div className="space-y-2">
         <h3 className="text-[15px] font-semibold text-white">สร้างเสียงของคุณเอง</h3>
         <p className="text-sm text-zinc-400">กดอัด แล้วอ่านข้อความนี้ให้ชัด 10–60 วินาที ใช้ได้เฉพาะบัญชีของคุณ</p>
-        <p className="text-[15px] leading-relaxed text-zinc-100 bg-[#0B0D11] rounded-lg p-4">{SCRIPT}</p>
+        <p className="text-[15px] leading-relaxed text-zinc-100 bg-[#000000] rounded-lg p-4">{SCRIPT}</p>
       </div>
       <div className="space-y-3">
         <VoiceRecorder onRecorded={(b) => void accept(b, true)} onError={setError} />
@@ -103,17 +103,17 @@ export const ClonePanel: React.FC<ClonePanelProps> = ({ uid, isAdmin, onCreated 
               maxLength={80}
               placeholder="ตั้งชื่อเสียง"
               aria-label="ชื่อเสียง"
-              className="w-full h-11 bg-[#0B0D11] border border-white/10 focus:border-amber-400/70 focus:outline-none rounded-lg px-3.5 text-sm placeholder:text-zinc-500"
+              className="w-full h-11 bg-[#000000] border border-white/10 focus:border-brand-400/70 focus:outline-none rounded-lg px-3.5 text-sm placeholder:text-zinc-500"
             />
             <label className="flex items-start gap-2.5 text-sm text-zinc-300 cursor-pointer">
-              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 w-4 h-4 accent-amber-500" />
+              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 w-4 h-4 accent-brand-500" />
               นี่คือเสียงของฉันเอง ไม่ใช่เสียงของคนอื่น
             </label>
             <button
               type="button"
               disabled={!consent || saving}
               onClick={() => void save()}
-              className="w-full h-11 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-zinc-950 text-sm font-semibold cursor-pointer disabled:cursor-not-allowed"
+              className="w-full h-11 rounded-lg bg-brand-500 hover:bg-brand-400 disabled:opacity-40 text-zinc-950 text-sm font-semibold cursor-pointer disabled:cursor-not-allowed"
             >
               {saving ? 'กำลังบันทึก...' : 'บันทึกและใช้เสียงนี้'}
             </button>

@@ -71,7 +71,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user }) => {
         <button
           type="button"
           onClick={() => void loadHistory()}
-          className="px-3.5 py-2 text-xs font-medium bg-[#13161D] hover:bg-white/[0.06] border border-white/[0.08] rounded-lg text-zinc-300 flex items-center gap-2 self-start sm:self-auto whitespace-nowrap cursor-pointer"
+          className="px-3.5 py-2 text-xs font-medium bg-[#101012] hover:bg-white/[0.06] border border-white/[0.08] rounded-lg text-zinc-300 flex items-center gap-2 self-start sm:self-auto whitespace-nowrap cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           รีเฟรช
@@ -88,11 +88,11 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user }) => {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="ค้นหาจากข้อความหรือชื่อรุ่น..."
             aria-label="ค้นหาประวัติ"
-            className="w-full bg-[#13161D] border border-white/[0.08] focus:border-amber-500/60 focus:outline-none rounded-lg pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-500"
+            className="w-full bg-[#101012] border border-white/[0.08] focus:border-brand-500/60 focus:outline-none rounded-lg pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-500"
           />
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[#13161D] border border-white/[0.08] rounded-lg self-start">
+        <div className="flex items-center gap-1 p-1 bg-[#101012] border border-white/[0.08] rounded-lg self-start">
           {(['all', 'success', 'error'] as const).map((tab) => (
             <button
               key={tab}
@@ -100,7 +100,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user }) => {
               onClick={() => setStatusFilter(tab)}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                 statusFilter === tab
-                  ? 'bg-amber-500 text-zinc-950'
+                  ? 'bg-brand-500 text-zinc-950'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -121,12 +121,12 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user }) => {
           {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-24 bg-[#13161D] border border-white/[0.06] rounded-xl animate-pulse"
+              className="h-24 bg-[#101012] border border-white/[0.06] rounded-xl animate-pulse"
             />
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="bg-[#13161D] border border-white/[0.08] rounded-xl p-10 text-center space-y-2">
+        <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-10 text-center space-y-2">
           <p className="text-sm font-medium text-zinc-200">ยังไม่มีประวัติการสร้างเสียง</p>
           <p className="text-xs text-zinc-500">
             เมื่อคุณสร้างเสียงในหน้าสตูดิโอ รายการจะมาปรากฏที่นี่โดยอัตโนมัติ
@@ -137,7 +137,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user }) => {
           {filtered.map((item) => (
             <article
               key={item.id}
-              className="bg-[#13161D] border border-white/[0.08] rounded-xl p-4 sm:p-5 space-y-3"
+              className="bg-[#101012] border border-white/[0.08] rounded-xl p-4 sm:p-5 space-y-3"
             >
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1 min-w-0">

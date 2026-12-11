@@ -1,16 +1,8 @@
-import React, { useState } from 'react';
-import {
-  Coins,
-  History,
-  KeyRound,
-  LogOut,
-  Menu,
-  Mic2,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
+import React from 'react';
+import { Coins, History, KeyRound, LogOut, Mic2, ShieldCheck } from 'lucide-react';
 import type { AppPage, UserProfile } from '../types/studio';
 import { isAdminEmail } from '../utils/studioLogic';
+import { Logo } from './Logo';
 
 interface AppShellProps {
   user: UserProfile;
@@ -21,185 +13,88 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({
-  user,
-  activePage,
-  onNavigate,
-  onSignOut,
-  announcement,
-  children,
-}) => {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const showAdmin = isAdminEmail(user.email);
-
-  const navItems: Array<{ id: AppPage; label: string; icon: React.ReactNode }> = [
-    { id: 'studio', label: 'เจนเสียง', icon: <Mic2 className="w-4 h-4 shrink-0" /> },
-    { id: 'history', label: 'ประวัติ', icon: <History className="w-4 h-4 shrink-0" /> },
-    { id: 'tokens', label: 'โทเค็น', icon: <Coins className="w-4 h-4 shrink-0" /> },
-    { id: 'api', label: 'API สำหรับ AI', icon: <KeyRound className="w-4 h-4 shrink-0" /> },
+export const AppShell: React.FC<AppShellProps> = ({ user, activePage, onNavigate, onSignOut, announcement, children }) => {
+  const items: Array<{ id: AppPage; label: string; Icon: typeof Mic2 }> = [
+    { id: 'studio', label: 'สตูดิโอ', Icon: Mic2 },
+    { id: 'history', label: 'ประวัติ', Icon: History },
+    { id: 'tokens', label: 'โทเค็น', Icon: Coins },
+    { id: 'api', label: 'API', Icon: KeyRound },
+    ...(isAdminEmail(user.email) ? [{ id: 'admin' as AppPage, label: 'แอดมิน', Icon: ShieldCheck }] : []),
   ];
 
-  if (showAdmin) {
-    navItems.push({
-      id: 'admin',
-      label: 'ผู้ดูแลระบบ',
-      icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
-    });
-  }
-
-  const handleNavClick = (page: AppPage) => {
-    onNavigate(page);
-    setMobileMenuOpen(false);
+  const navButton = ({ id, label, Icon }: (typeof items)[number]) => {
+    const on = activePage === id;
+    return (
+      <button
+        key={id}
+        type="button"
+        aria-current={on ? 'page' : undefined}
+        onClick={() => onNavigate(id)}
+        className={`flex flex-col items-center justify-center gap-1 flex-1 lg:flex-none lg:w-full h-16 rounded-2xl text-[13px] cursor-pointer transition-colors ${
+          on ? 'text-white lg:bg-white/10 font-medium' : 'text-zinc-400 hover:text-white'
+        }`}
+      >
+        <Icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.4 : 1.8} />
+        {label}
+      </button>
+    );
   };
 
-  const currentLabel = navItems.find((item) => item.id === activePage)?.label || 'สตูดิโอ';
+  const avatar = user.photoURL ? (
+    <img src={user.photoURL} alt="" referrerPolicy="no-referrer" className="w-9 h-9 rounded-full object-cover" />
+  ) : (
+    <span className="w-9 h-9 rounded-full bg-zinc-800 grid place-items-center text-sm font-medium">
+      {user.displayName.slice(0, 1).toUpperCase()}
+    </span>
+  );
 
   return (
-    <div className="min-h-screen bg-[#0B0D11] text-[#F4F4F5] flex flex-col lg:flex-row">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:border-r lg:border-white/[0.08] lg:bg-[#0F1218] lg:sticky lg:top-0 lg:h-screen">
-        <div className="px-5 py-5 border-b border-white/[0.08] flex items-center gap-2.5">
-          <img src="/logo-256.png" alt="" aria-hidden="true" className="w-9 h-9 object-contain shrink-0" />
-          <span className="font-semibold text-base tracking-tight text-white whitespace-nowrap">
-            zgen
-          </span>
-        </div>
-
-        <nav className="flex-1 p-3 space-y-1" aria-label="เมนูหลัก">
-          {navItems.map((item) => {
-            const active = activePage === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNavClick(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-white/[0.08] text-white'
-                    : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+    <div className="min-h-screen bg-black text-white lg:flex">
+      {/* คอม: แถบเมนูแคบด้านซ้าย */}
+      <aside className="hidden lg:flex w-[104px] shrink-0 flex-col items-center sticky top-0 h-screen px-3 py-5 border-r border-white/10">
+        <button type="button" onClick={() => onNavigate('studio')} aria-label="หน้าแรก zgen" className="cursor-pointer rounded-xl mb-7">
+          <Logo size={44} />
+        </button>
+        <nav className="w-full space-y-1.5" aria-label="เมนูหลัก">
+          {items.map(navButton)}
         </nav>
-
-        <div className="p-4 border-t border-white/[0.08] space-y-3">
-          <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>โทเค็นคงเหลือ</span>
-            <span className="font-mono tabular-nums text-sm font-semibold text-amber-400">
-              {user.unlimited ? '∞' : user.tokenBalance.toLocaleString()}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2.5 pt-1">
-            {user.photoURL ? (
-              <img
-                src={user.photoURL}
-                alt={user.displayName}
-                referrerPolicy="no-referrer"
-                className="w-8 h-8 rounded-full object-cover border border-white/10 shrink-0"
-              />
-            ) : (
-              <div className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-xs font-medium text-zinc-200 shrink-0">
-                {user.displayName.slice(0, 1).toUpperCase()}
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-medium text-white truncate">{user.displayName}</p>
-              <p className="text-[11px] text-zinc-400 truncate">{user.email}</p>
-            </div>
-            <button
-              type="button"
-              onClick={onSignOut}
-              aria-label="ออกจากระบบ"
-              title="ออกจากระบบ"
-              className="p-2 text-zinc-400 hover:text-white hover:bg-white/[0.06] rounded-lg transition-colors cursor-pointer shrink-0"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
+        <div className="mt-auto w-full flex flex-col items-center gap-2">
+          <span title={`${user.displayName} (${user.email})`}>{avatar}</span>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="w-full h-11 rounded-xl text-[13px] text-zinc-400 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" /> ออก
+          </button>
         </div>
       </aside>
 
-      {/* Mobile Header (compact single row <= 15% height) */}
-      <header className="lg:hidden sticky top-0 z-30 bg-[#0F1218]/95 backdrop-blur border-b border-white/[0.08] px-4 py-3 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img src="/logo-256.png" alt="" aria-hidden="true" className="w-7 h-7 object-contain shrink-0" />
-          <span className="font-semibold text-sm text-white truncate">zgen</span>
-          <span className="text-zinc-600" aria-hidden="true">/</span>
-          <span className="text-xs text-zinc-400 truncate">{currentLabel}</span>
+      {/* มือถือ: หัวเว็บกับเมนูล่าง */}
+      <header className="lg:hidden h-16 px-5 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <Logo size={34} />
+          <span className="text-xl font-bold">zgen</span>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen((v) => !v)}
-          aria-label={mobileMenuOpen ? 'ปิดเมนู' : 'เปิดเมนู'}
-          aria-expanded={mobileMenuOpen}
-          className="p-2 text-zinc-300 hover:text-white bg-white/[0.05] rounded-lg cursor-pointer shrink-0"
-        >
-          {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
+        <div className="flex items-center gap-1">
+          {avatar}
+          <button type="button" onClick={onSignOut} aria-label="ออกจากระบบ" className="w-11 h-11 grid place-items-center text-zinc-400 hover:text-white cursor-pointer">
+            <LogOut className="w-5 h-5" />
+          </button>
+        </div>
       </header>
 
-      {/* Mobile Navigation Drawer */}
-      {mobileMenuOpen && (
-        <div className="lg:hidden bg-[#0F1218] border-b border-white/[0.08] px-4 py-3 space-y-2 z-20">
-          <nav className="space-y-1" aria-label="เมนูมือถือ">
-            {navItems.map((item) => {
-              const active = activePage === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleNavClick(item.id)}
-                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'bg-white/[0.08] text-white'
-                      : 'text-zinc-300 hover:bg-white/[0.05]'
-                  }`}
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-white truncate">{user.displayName}</p>
-              <p className="text-[11px] text-zinc-400 truncate">{user.email}</p>
-            </div>
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="px-3 py-2 text-xs text-zinc-300 bg-white/[0.05] rounded-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              ออกจากระบบ
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content Viewport */}
-      <main className="flex-1 min-w-0">
-        {announcement && announcement.trim().length > 0 && (
-          <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 sm:px-8 py-2.5 text-xs sm:text-sm text-amber-200">
-            <span className="font-medium text-amber-400 mr-2">ประกาศ:</span>
-            <span>{announcement}</span>
-          </div>
-        )}
-
-        {activePage === 'studio' ? (
-          children
-        ) : (
-          <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-8">{children}</div>
-        )}
+      <main className="flex-1 min-w-0 pb-24 lg:pb-0">
+        {announcement?.trim() && <p className="bg-white text-black text-sm px-5 sm:px-8 py-2.5">{announcement}</p>}
+        <div className="max-w-5xl mx-auto px-4 sm:px-8 py-2 sm:py-8">{children}</div>
       </main>
+
+      <nav
+        aria-label="เมนูมือถือ"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-black border-t border-white/15 flex px-2 pb-[env(safe-area-inset-bottom)]"
+      >
+        {items.map(navButton)}
+      </nav>
     </div>
   );
 };

@@ -23,10 +23,11 @@ async function readPeaks(blob: Blob): Promise<number[]> {
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** เครื่องเล่นพร้อมคลื่นเสียงจริงของไฟล์ กดที่คลื่นเพื่อเลื่อนตำแหน่ง */
-export const WavePlayer: React.FC<{ blob: Blob; url: string; filename: string; autoPlay?: boolean }> = ({
+export const WavePlayer: React.FC<{ blob?: Blob; url: string; filename: string; color?: string; autoPlay?: boolean }> = ({
   blob,
   url,
   filename,
+  color = '#fff',
   autoPlay,
 }) => {
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -36,6 +37,7 @@ export const WavePlayer: React.FC<{ blob: Blob; url: string; filename: string; a
   const [duration, setDuration] = useState(0);
 
   useEffect(() => {
+    if (!blob) return;
     let live = true;
     readPeaks(blob)
       .then((p) => live && setPeaks(p))
@@ -58,6 +60,7 @@ export const WavePlayer: React.FC<{ blob: Blob; url: string; filename: string; a
       <audio
         ref={audio}
         src={url}
+        preload={blob ? 'metadata' : 'none'}
         autoPlay={autoPlay}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
@@ -69,19 +72,29 @@ export const WavePlayer: React.FC<{ blob: Blob; url: string; filename: string; a
         type="button"
         onClick={toggle}
         aria-label={playing ? 'หยุดชั่วคราว' : 'เล่นเสียง'}
-        className="w-12 h-12 shrink-0 rounded-full bg-zinc-100 hover:bg-white text-zinc-950 grid place-items-center cursor-pointer"
+        className="w-12 h-12 shrink-0 rounded-full text-black grid place-items-center cursor-pointer"
+        style={{ background: color }}
       >
         {playing ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
       </button>
-      <div className="relative flex-1 min-w-0 h-12 rounded-lg focus-within:outline-2 focus-within:outline-amber-400">
+      <div className="relative flex-1 min-w-0 h-12 rounded-lg has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-white">
         <div className="absolute inset-0 flex items-center gap-px sm:gap-0.5" aria-hidden="true">
-          {Array.from({ length: BARS }, (_, i) => (
-            <span
-              key={i}
-              className={`flex-1 rounded-full ${i / BARS < progress ? 'bg-amber-400' : 'bg-zinc-600'}`}
-              style={{ height: `${Math.max(6, (peaks[i] ?? 0.05) * 100)}%` }}
-            />
-          ))}
+          {blob ? (
+            Array.from({ length: BARS }, (_, i) => (
+              <span
+                key={i}
+                className="flex-1 rounded-full"
+                style={{
+                  height: `${Math.max(6, (peaks[i] ?? 0.05) * 100)}%`,
+                  background: i / BARS < progress ? color : '#52525b',
+                }}
+              />
+            ))
+          ) : (
+            <span className="w-full h-1.5 rounded-full bg-zinc-700 overflow-hidden">
+              <span className="block h-full rounded-full" style={{ width: `${progress * 100}%`, background: color }} />
+            </span>
+          )}
         </div>
         <input
           type="range"
@@ -98,11 +111,13 @@ export const WavePlayer: React.FC<{ blob: Blob; url: string; filename: string; a
         />
       </div>
       <span className="hidden sm:block text-[13px] text-zinc-400 tabular-nums whitespace-nowrap">
-        {mmss(time)} / {mmss(duration)}
+        {mmss(time)}{duration ? ` / ${mmss(duration)}` : ''}
       </span>
       <a
         href={url}
         download={filename}
+        target={blob ? undefined : '_blank'}
+        rel="noreferrer"
         aria-label="ดาวน์โหลดเสียง"
         className="w-11 h-11 shrink-0 rounded-full border border-white/10 hover:border-white/30 grid place-items-center text-zinc-200"
       >

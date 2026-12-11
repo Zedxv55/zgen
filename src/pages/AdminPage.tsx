@@ -30,6 +30,7 @@ import {
   setDefaultModel,
   updateUserAdminFields,
 } from '../services/firestoreService';
+import { refreshSiteStats, type SiteStats } from '../services/siteStats';
 import { adminEngines, requestSpeechGeneration } from '../services/ttsClient';
 import type {
   GenerationRecord,
@@ -89,6 +90,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [allowSignups, setAllowSignups] = useState(true);
   const [announcement, setAnnouncement] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
+  const [siteStats, setSiteStats] = useState<SiteStats | null>(null);
   const [keyStatus, setKeyStatus] = useState<Record<string, unknown> | null>(null);
   const [checkingKey, setCheckingKey] = useState(false);
 
@@ -137,6 +139,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   };
 
   useEffect(() => {
+    // อัปเดตตัวเลขผู้ใช้จริงบนหน้าปก
+    refreshSiteStats()
+      .then((st) => {
+        setSiteStats(st);
+        onSystemConfigChanged();
+      })
+      .catch(() => {});
     void loadAllAdminData();
   }, []);
 
@@ -369,7 +378,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setSavingSettings(true);
     setError('');
     try {
-      await saveSystemConfig({ allowSignups, announcement }, currentUser.email);
+      await saveSystemConfig({ allowSignups, announcement });
       onSystemConfigChanged();
       flashNotice('บันทึกการตั้งค่าระบบเรียบร้อยแล้ว');
     } catch (err) {
@@ -418,7 +427,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1 p-1 bg-[#13161D] border border-white/[0.08] rounded-lg self-start">
+        <div className="flex flex-wrap gap-1 p-1 bg-[#101012] border border-white/[0.08] rounded-lg self-start">
           {[
             { id: 'models', label: 'รุ่น zgen', icon: <Cpu className="w-3.5 h-3.5" /> },
             { id: 'voices', label: 'คลังเสียง', icon: <Mic className="w-3.5 h-3.5" /> },
@@ -432,7 +441,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               onClick={() => setTab(item.id as AdminTab)}
               className={`px-3 py-2 text-xs font-medium rounded-md flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 tab === item.id
-                  ? 'bg-amber-500 text-zinc-950 font-semibold'
+                  ? 'bg-brand-500 text-zinc-950 font-semibold'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -471,7 +480,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               type="button"
               onClick={openNewModelForm}
               disabled={models.length === 0}
-              className="px-4 py-2 text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 rounded-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold bg-brand-500 text-zinc-950 hover:bg-brand-400 rounded-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               เพิ่มรุ่นใหม่
@@ -479,7 +488,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           </div>
 
           {models.length === 0 && !loadingData && (
-            <div className="bg-[#13161D] border border-white/[0.08] rounded-xl p-5 space-y-3">
+            <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-5 space-y-3">
               <p className="text-sm text-zinc-200">
                 ตอนนี้เว็บใช้ค่าเริ่มต้นอยู่: zgen v1 และ zgen free กดปุ่มนี้ครั้งเดียวเพื่อเริ่มเปลี่ยนโมเดลหรือเพิ่มรุ่นเองได้
               </p>
@@ -487,14 +496,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 type="button"
                 onClick={() => void handleSetupVersions()}
                 disabled={settingUp}
-                className="px-4 py-2 text-sm font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-50 rounded-lg cursor-pointer"
+                className="px-4 py-2 text-sm font-semibold bg-brand-500 text-zinc-950 hover:bg-brand-400 disabled:opacity-50 rounded-lg cursor-pointer"
               >
                 {settingUp ? 'กำลังเตรียม...' : 'เริ่มตั้งค่ารุ่น'}
               </button>
             </div>
           )}
           {models.some((m) => engines[m.id]?.broken) && (
-            <p className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3 text-sm text-amber-200">
+            <p className="bg-brand-500/10 border border-brand-500/30 rounded-xl px-4 py-3 text-sm text-brand-200">
               มีรุ่นที่อ่านค่าโมเดลไม่ได้ เพราะคีย์ของเว็บเปลี่ยนไป กด "แก้ไข" แล้วบันทึกโมเดลใหม่อีกครั้ง
             </p>
           )}
@@ -506,7 +515,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           {testAudioUrl && (
             <div className="space-y-2">
-              <p className="text-xs text-amber-300">ผลทดสอบเสียงโมเดล: {testAudioModelName}</p>
+              <p className="text-xs text-brand-300">ผลทดสอบเสียงโมเดล: {testAudioModelName}</p>
               <AudioPlayer src={testAudioUrl} downloadFilename="admin-test.mp3" compact />
             </div>
           )}
@@ -515,7 +524,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           {editingModel && (
             <form
               onSubmit={handleSaveModel}
-              className="bg-[#13161D] border border-amber-500/30 rounded-xl p-5 space-y-4"
+              className="bg-[#101012] border border-brand-500/30 rounded-xl p-5 space-y-4"
             >
               <h3 className="text-sm font-semibold text-white">
                 {models.some((m) => m.id === editingModel.id) ? 'แก้ไขรุ่น' : 'เพิ่มรุ่นใหม่'}
@@ -531,7 +540,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setEditingModel({ ...editingModel, displayName: e.target.value })
                     }
-                    className="w-full bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white"
+                    className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white"
                   />
                 </div>
                 <div className="space-y-1">
@@ -543,7 +552,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) => setEditingEngine(e.target.value)}
                     list="engine-options"
                     placeholder="fish-audio/s3-pro:free"
-                    className="w-full bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
+                    className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
                   />
                 </div>
                 <div className="space-y-1">
@@ -556,7 +565,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setEditingModel({ ...editingModel, maxChars: Number(e.target.value) })
                     }
-                    className="w-full bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
+                    className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
                   />
                 </div>
                 <div className="space-y-1">
@@ -569,7 +578,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setEditingModel({ ...editingModel, costPerChar: Number(e.target.value) })
                     }
-                    className="w-full bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
+                    className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
                   />
                 </div>
               </div>
@@ -584,7 +593,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   type="text"
                   value={editingModel.note}
                   onChange={(e) => setEditingModel({ ...editingModel, note: e.target.value })}
-                  className="w-full bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white"
                 />
               </div>
 
@@ -596,7 +605,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setEditingModel({ ...editingModel, enabled: e.target.checked })
                     }
-                    className="accent-amber-500"
+                    className="accent-brand-500"
                   />
                   เปิดใช้งาน (Enabled)
                 </label>
@@ -607,7 +616,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setEditingModel({ ...editingModel, supportsCloning: e.target.checked })
                     }
-                    className="accent-amber-500"
+                    className="accent-brand-500"
                   />
                   รองรับโคลนเสียง
                 </label>
@@ -644,7 +653,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         next[idx] = { ...next[idx], voiceId: e.target.value };
                         setEditingModel({ ...editingModel, voices: next });
                       }}
-                      className="flex-1 bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs font-mono text-white"
+                      className="flex-1 bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs font-mono text-white"
                     />
                     <input
                       type="text"
@@ -655,7 +664,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         next[idx] = { ...next[idx], label: e.target.value };
                         setEditingModel({ ...editingModel, voices: next });
                       }}
-                      className="flex-1 bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white"
+                      className="flex-1 bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white"
                     />
                     <button
                       type="button"
@@ -682,7 +691,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold bg-brand-500 text-zinc-950 hover:bg-brand-400 rounded-lg cursor-pointer"
                 >
                   บันทึกรุ่น
                 </button>
@@ -695,13 +704,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             {models.map((m, idx) => (
               <div
                 key={m.id}
-                className="bg-[#13161D] border border-white/[0.08] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                className="bg-[#101012] border border-white/[0.08] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
               >
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-semibold text-sm text-white">{m.displayName}</span>
                     {m.isDefault && (
-                      <span className="text-xs text-amber-400 font-medium">· ค่าเริ่มต้น</span>
+                      <span className="text-xs text-brand-400 font-medium">· ค่าเริ่มต้น</span>
                     )}
                     <span
                       className={`text-xs ${m.enabled ? 'text-emerald-400' : 'text-zinc-500'}`}
@@ -740,7 +749,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     type="button"
                     onClick={() => void handleTestModel(m)}
                     disabled={testingModelId === m.id}
-                    className="px-3 py-1.5 text-xs bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/30 rounded-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="px-3 py-1.5 text-xs bg-brand-500/15 text-brand-300 hover:bg-brand-500/25 border border-brand-500/30 rounded-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     {testingModelId === m.id ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -789,7 +798,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       )}
 
       {tab === 'models' && legacyModels.length > 0 && (
-        <details className="bg-[#13161D] border border-white/[0.08] rounded-xl p-4">
+        <details className="bg-[#101012] border border-white/[0.08] rounded-xl p-4">
           <summary className="text-sm text-zinc-300 cursor-pointer">โมเดลชุดเก่า {legacyModels.length} รายการ (เว็บใหม่ไม่ใช้แล้ว)</summary>
           <p className="text-[13px] text-zinc-400 mt-2">ลบได้หลังจากอัปเดตเว็บครบทุกที่แล้ว ถ้ายังมีเว็บรุ่นเก่าเปิดอยู่ให้เก็บไว้ก่อน</p>
           <ul className="mt-3 space-y-2">
@@ -819,7 +828,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 onChange={(e) => setUserSearch(e.target.value)}
                 placeholder="ค้นหาผู้ใช้จากอีเมล..."
                 aria-label="ค้นหาผู้ใช้จากอีเมล"
-                className="w-full bg-[#13161D] border border-white/[0.08] rounded-lg pl-10 pr-4 py-2 text-sm text-white placeholder:text-zinc-500"
+                className="w-full bg-[#101012] border border-white/[0.08] rounded-lg pl-10 pr-4 py-2 text-sm text-white placeholder:text-zinc-500"
               />
             </div>
 
@@ -833,7 +842,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           </div>
 
           {showResetAllModal && (
-            <div className="bg-[#13161D] border border-red-500/30 rounded-xl p-5 space-y-4">
+            <div className="bg-[#101012] border border-red-500/30 rounded-xl p-5 space-y-4">
               <h3 className="text-sm font-semibold text-white">
                 ยืนยันการรีเซ็ตโทเค็นผู้ใช้ทั้งหมด ({users.length} บัญชี)
               </h3>
@@ -843,7 +852,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   min={0}
                   value={resetAllAmount}
                   onChange={(e) => setResetAllAmount(e.target.value)}
-                  className="bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white w-48"
+                  className="bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white w-48"
                 />
                 <div className="flex gap-2">
                   <button
@@ -870,7 +879,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             {filteredUsers.map((u) => (
               <div
                 key={u.uid}
-                className="bg-[#13161D] border border-white/[0.08] rounded-xl p-4 space-y-3"
+                className="bg-[#101012] border border-white/[0.08] rounded-xl p-4 space-y-3"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
@@ -892,7 +901,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       onChange={(e) =>
                         void handleUpdateUser(u, { role: e.target.value as 'admin' | 'user' })
                       }
-                      className="bg-[#0B0D11] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white"
+                      className="bg-[#000000] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white"
                     >
                       <option value="user">user</option>
                       <option value="admin">admin</option>
@@ -930,7 +939,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setTokenAdjustMap((prev) => ({ ...prev, [u.uid]: e.target.value }))
                     }
-                    className="w-36 bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs font-mono text-white"
+                    className="w-36 bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs font-mono text-white"
                   />
                   <button
                     type="button"
@@ -964,27 +973,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {tab === 'stats' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-[#13161D] border border-white/[0.08] rounded-xl p-5">
+            <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-5">
               <p className="text-xs text-zinc-400">การเจนล่าสุดทั้งหมด</p>
               <p className="text-2xl font-bold font-mono tabular-nums text-white mt-1">
                 {totalGenerations.toLocaleString()}
               </p>
             </div>
-            <div className="bg-[#13161D] border border-white/[0.08] rounded-xl p-5">
+            <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-5">
               <p className="text-xs text-zinc-400">จำนวน Error</p>
               <p className="text-2xl font-bold font-mono tabular-nums text-red-400 mt-1">
                 {errorCount.toLocaleString()}
               </p>
             </div>
-            <div className="bg-[#13161D] border border-white/[0.08] rounded-xl p-5">
+            <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-5">
               <p className="text-xs text-zinc-400">อัตรา Error</p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-amber-400 mt-1">
+              <p className="text-2xl font-bold font-mono tabular-nums text-brand-400 mt-1">
                 {errorRatePct}%
               </p>
             </div>
           </div>
 
-          <div className="bg-[#13161D] border border-white/[0.08] rounded-xl overflow-hidden">
+          <div className="bg-[#101012] border border-white/[0.08] rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-white/[0.08]">
               <h2 className="text-sm font-semibold text-white">จำนวนการเจนต่อวัน แยกตามโมเดล</h2>
             </div>
@@ -1026,7 +1035,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
           </div>
 
-          <div className="bg-[#13161D] border border-white/[0.08] rounded-xl overflow-hidden">
+          <div className="bg-[#101012] border border-white/[0.08] rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-white/[0.08]">
               <h2 className="text-sm font-semibold text-white">Log การเจนเสียงล่าสุด</h2>
             </div>
@@ -1085,7 +1094,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {tab === 'settings' && (
         <form
           onSubmit={handleSaveSettings}
-          className="bg-[#13161D] border border-white/[0.08] rounded-xl p-6 space-y-5 max-w-2xl"
+          className="bg-[#101012] border border-white/[0.08] rounded-xl p-6 space-y-5 max-w-2xl"
         >
           <div className="flex items-center justify-between gap-4">
             <div>
@@ -1099,8 +1108,34 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               checked={allowSignups}
               onChange={(e) => setAllowSignups(e.target.checked)}
               aria-label="เปิดรับสมัครผู้ใช้ใหม่"
-              className="w-5 h-5 accent-amber-500 cursor-pointer"
+              className="w-5 h-5 accent-brand-500 cursor-pointer"
             />
+          </div>
+
+          <div className="flex items-center justify-between gap-4 pt-4 border-t border-white/[0.06]">
+            <div>
+              <p className="text-sm font-medium text-white">ตัวเลขบนหน้าปก</p>
+              <p className="text-[13px] text-zinc-400 mt-0.5">
+                {siteStats
+                  ? `ผู้ใช้ ${siteStats.users.toLocaleString()} คน สร้างเสียงสำเร็จ ${siteStats.clips.toLocaleString()} ครั้ง (นับใหม่เองเมื่อแอดมินเข้าหน้านี้)`
+                  : 'นับจากฐานข้อมูลจริง'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                refreshSiteStats(true)
+                  .then((st) => {
+                    setSiteStats(st);
+                    onSystemConfigChanged();
+                    flashNotice('อัปเดตตัวเลขหน้าปกแล้ว');
+                  })
+                  .catch(() => setError('นับผู้ใช้ไม่สำเร็จ'))
+              }
+              className="px-4 py-2 text-[13px] font-semibold bg-white/[0.08] hover:bg-white/[0.14] rounded-lg whitespace-nowrap cursor-pointer"
+            >
+              นับใหม่
+            </button>
           </div>
 
           <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
@@ -1113,7 +1148,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               value={announcement}
               onChange={(e) => setAnnouncement(e.target.value)}
               placeholder="เว้นว่างไว้หากไม่ต้องการแสดงประกาศ"
-              className="w-full bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500"
+              className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500"
             />
           </div>
 
@@ -1165,7 +1200,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <button
             type="submit"
             disabled={savingSettings}
-            className="px-5 py-2.5 text-sm font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-50 rounded-lg cursor-pointer"
+            className="px-5 py-2.5 text-sm font-semibold bg-brand-500 text-zinc-950 hover:bg-brand-400 disabled:opacity-50 rounded-lg cursor-pointer"
           >
             {savingSettings ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่าระบบ'}
           </button>

@@ -115,7 +115,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onRecorded, onErro
   const meetsMin = elapsedSec >= CLONE_MIN_SEC;
 
   return (
-    <div className="bg-[#0F1218] border border-white/[0.08] rounded-xl p-4 space-y-3">
+    <div className="bg-[#0A0A0B] border border-white/[0.08] rounded-xl p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           {!isRecording ? (
@@ -154,7 +154,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onRecorded, onErro
         </div>
 
         <div className="text-right font-mono tabular-nums text-xs">
-          <span className={isRecording ? (meetsMin ? 'text-emerald-400' : 'text-amber-400') : 'text-zinc-400'}>
+          <span className={isRecording ? (meetsMin ? 'text-emerald-400' : 'text-brand-400') : 'text-zinc-400'}>
             {elapsedSec.toFixed(1)}s
           </span>
           <span className="text-zinc-500"> / {CLONE_MIN_SEC}–{CLONE_MAX_SEC}s</span>
@@ -166,7 +166,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onRecorded, onErro
         <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
           <div
             className={`h-full transition-all duration-100 ${
-              meetsMin ? 'bg-emerald-500' : 'bg-amber-500'
+              meetsMin ? 'bg-emerald-500' : 'bg-brand-500'
             }`}
             style={{ width: `${progressPct}%` }}
           />
@@ -176,11 +176,11 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onRecorded, onErro
             <span>ระดับเสียงไมค์</span>
             <div className="flex-1 h-1 bg-zinc-800 rounded-full overflow-hidden">
               <div
-                className="h-full bg-amber-400 transition-all duration-75"
+                className="h-full bg-brand-400 transition-all duration-75"
                 style={{ width: `${level}%` }}
               />
             </div>
-            {!meetsMin && <span className="text-amber-400">พูดต่อให้ถึง {CLONE_MIN_SEC} วินาที</span>}
+            {!meetsMin && <span className="text-brand-400">พูดต่อให้ถึง {CLONE_MIN_SEC} วินาที</span>}
           </div>
         )}
       </div>

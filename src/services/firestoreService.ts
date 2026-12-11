@@ -15,6 +15,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { parseStats } from './siteStats';
 import { db, handleFirestoreError, OperationType, storage } from '../lib/firebase';
 import type {
   ApiKeyRecord,
@@ -42,16 +43,17 @@ export async function fetchSystemConfig(): Promise<SystemConfig> {
 }
 
 export async function saveSystemConfig(
-  config: { allowSignups: boolean; announcement: string },
-  adminEmail: string
+  config: { allowSignups: boolean; announcement: string }
 ): Promise<void> {
   const path = 'system/config';
   try {
+    // เอกสารนี้เปิดให้ทุกคนอ่าน จึงไม่เก็บอีเมลแอดมิน และต้องรักษาตัวเลขหน้าปก (siteStats) ไว้
+    const old = (await getDoc(doc(db, 'system', 'config'))).data()?.updatedBy as string | undefined;
     await setDoc(doc(db, 'system', 'config'), {
       allowSignups: config.allowSignups,
       announcement: config.announcement.trim(),
       updatedAt: serverTimestamp(),
-      updatedBy: adminEmail,
+      updatedBy: parseStats(old) ? old : 'admin',
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);

@@ -61,6 +61,8 @@ const BUILTIN: VoiceItem[] = BUILTIN_VOICES.map((v) => ({
   badge: v.badge,
 }));
 
+export const ALL_VOICE_COUNT = BUILTIN.length + FREE.length;
+
 export const modelPool = (m: TTSModel): VoicePool => (usesFreePool(m) ? 'free' : 'studio');
 
 export function buildVoices(models: TTSModel[], shared: SharedVoice[], mine: VoiceProfile[]): VoiceItem[] {

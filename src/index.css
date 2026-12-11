@@ -1,22 +1,53 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --font-sans: 'Anuphan', -apple-system, BlinkMacSystemFont, sans-serif;
+  /* สีแบรนด์คือขาวบนดำตามโลโก้ สีสันมาจากเสียงแต่ละเสียง (src/utils/voiceColor.ts) */
+  --color-brand-100: #ffffff;
+  --color-brand-200: #f4f4f5;
+  --color-brand-300: #e4e4e7;
+  --color-brand-400: #ffffff;
+  --color-brand-500: #ffffff;
+  --color-gold: #ffc940;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
   }
 
   body {
-    font-family: 'Noto Sans Thai', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: #0B0D11;
-    color: #F4F4F5;
+    font-family: var(--font-sans);
+    background-color: #000;
+    color: #fafafa;
   }
 
   code, pre, .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
+
+  :focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+  }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* แท่งคลื่นเสียงขยับตอนเล่น */
+@keyframes zg-bar {
+  from { transform: scaleY(0.35); }
+  to { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -1,21 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, Crown, Library, Loader2, Mic2, X } from 'lucide-react';
+import { Mic2, X } from 'lucide-react';
 import { ClonePanel } from '../components/ClonePanel';
-import { PreviewAvatar, VoiceAvatar } from '../components/VoiceAvatar';
+import { VoiceAvatar } from '../components/VoiceAvatar';
 import { type BrowserTab, VoiceBrowser } from '../components/VoiceBrowser';
+import { VoiceStage } from '../components/VoiceStage';
 import { WavePlayer } from '../components/WavePlayer';
 import { buildVoices, modelPool, type VoiceItem, type VoicePool } from '../data/voices';
 import {
   deleteVoiceProfile,
   fetchSharedVoices,
+  fetchUserGenerations,
   fetchVoiceProfiles,
   saveGenerationRecord,
 } from '../services/firestoreService';
 import { RateLimitError, requestSpeechGeneration } from '../services/ttsClient';
-import type { SharedVoice, TTSModel, UserProfile, VoiceProfile } from '../types/studio';
+import type { GenerationRecord, SharedVoice, TTSModel, UserProfile, VoiceProfile } from '../types/studio';
 import { audioExtension, blobToDataUrl } from '../utils/audioUtils';
-import { canAffordGeneration, countChars, EMOTION_TAGS, isAdminEmail } from '../utils/studioLogic';
+import { canAffordGeneration, countChars, EMOTION_TAGS, isAdminEmail, publicModelName } from '../utils/studioLogic';
 import { usePreview } from '../utils/usePreview';
+import { voiceColor } from '../utils/voiceColor';
 
 interface StudioPageProps {
   user: UserProfile;
@@ -31,20 +34,36 @@ interface Prefs {
   favorites?: string[];
 }
 
-interface Result {
+interface Clip {
   id: string;
-  blob: Blob;
+  /** มีเฉพาะคลิปที่เพิ่งสร้างในรอบนี้ */
+  blob?: Blob;
   url: string;
   text: string;
   voiceName: string;
   modelName: string;
+  when: Date;
+}
+
+function toDate(v: unknown): Date {
+  const d = (v as { toDate?: () => Date } | null)?.toDate?.();
+  return d || new Date();
+}
+
+function whenLabel(d: Date): string {
+  const min = (Date.now() - d.getTime()) / 60000;
+  if (min < 2) return 'เมื่อกี้';
+  const today = new Date().toDateString() === d.toDateString();
+  return today
+    ? d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
 }
 
 const KEEP_RESULTS = 8;
 const FIRST_VOICE: Record<VoicePool, string> = { studio: 'builtin-liam', free: 'th-01' };
 const SHELF: Record<VoicePool, string[]> = {
-  studio: ['builtin-liam', 'builtin-atlas', 'builtin-saga', 'builtin-sabrina', 'builtin-cecily', 'builtin-bram'],
-  free: ['th-01', 'th-06', 'th-04', 'th-05', 'th-07', 'th-03'],
+  studio: ['builtin-liam', 'builtin-atlas', 'builtin-saga', 'builtin-sabrina', 'builtin-bram'],
+  free: ['th-01', 'th-06', 'th-04', 'th-05', 'th-03'],
 };
 const EXAMPLES: Array<[string, string]> = [
   ['เปิดคลิปสั้น', 'รู้ไหมว่ามีสิ่งหนึ่งที่คุณทำทุกวัน แต่ไม่เคยสังเกตเลย วันนี้จะเล่าให้ฟังภายในหนึ่งนาที'],
@@ -64,8 +83,6 @@ function loadPrefs(uid: string): Prefs {
   }
 }
 
-const describe = (v: VoiceItem) => v.desc || [v.langName, v.region].filter(Boolean).join(' · ');
-
 interface SliderProps {
   label: string;
   value: number;
@@ -81,7 +98,7 @@ interface SliderProps {
 
 const Slider: React.FC<SliderProps> = (p) => (
   <div>
-    <div className="flex items-center justify-between text-sm mb-1.5">
+    <div className="flex items-center justify-between text-[15px] mb-1">
       <span className="text-zinc-200">{p.label}</span>
       <button
         type="button"
@@ -101,9 +118,9 @@ const Slider: React.FC<SliderProps> = (p) => (
       step={p.step}
       value={p.value}
       onChange={(e) => p.onChange(Number(e.target.value))}
-      className="w-full h-6 accent-amber-500 cursor-pointer"
+      className="w-full h-8 accent-white cursor-pointer"
     />
-    <div className="flex justify-between text-xs text-zinc-500">
+    <div className="flex justify-between text-[13px] text-zinc-400">
       <span>{p.low}</span>
       <span>{p.high}</span>
     </div>
@@ -125,7 +142,10 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
   const [cooldown, setCooldown] = useState(0);
-  const [results, setResults] = useState<Result[]>([]);
+  const [results, setResults] = useState<Clip[]>([]);
+  const [past, setPast] = useState<GenerationRecord[]>([]);
+  const [justMade, setJustMade] = useState('');
+  const [panel, setPanel] = useState<'tune' | 'emotion' | null>(null);
 
   const preview = usePreview();
   const textarea = useRef<HTMLTextAreaElement | null>(null);
@@ -153,6 +173,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
   }, []);
   useEffect(() => {
     fetchVoiceProfiles(user.uid).then(setMine).catch(() => {});
+    fetchUserGenerations(user.uid).then(setPast).catch(() => {});
   }, [user.uid]);
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -252,14 +273,16 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
         speed,
         pitch: pool === 'free' ? pitch : undefined,
       });
-      const result: Result = {
+      const result: Clip = {
         id: res.id,
         blob: res.audioBlob,
         url: res.audioObjectUrl,
         text: input,
         voiceName: voice.name,
         modelName: model.displayName,
+        when: new Date(),
       };
+      setJustMade(res.id);
       results.slice(KEEP_RESULTS - 1).forEach((r) => URL.revokeObjectURL(r.url));
       setResults((prev) => [result, ...prev.slice(0, KEEP_RESULTS - 1)]);
       void saveGenerationRecord({
@@ -305,11 +328,6 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     }
   };
 
-  const shelf = SHELF[pool]
-    .map((id) => poolVoices.find((v) => v.id === id))
-    .filter((v): v is VoiceItem => Boolean(v));
-  const [latest, ...older] = results;
-
   const sliders = (
     <>
       <Slider
@@ -341,185 +359,141 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     </>
   );
 
-  return (
-    <div className="grid lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_350px] lg:min-h-screen">
-      <section className="px-4 sm:px-8 py-5 sm:py-8 flex flex-col gap-5 min-w-0">
-        {/* ชั้นเสียง: เลือกเสียงเด่นได้เลยไม่ต้องเปิดคลัง */}
-        <div className="flex gap-2">
-          <div className="flex gap-2 overflow-x-auto flex-1 min-w-0 rounded-full [scrollbar-width:none]">
-          {shelf.map((v) => {
-            const on = v.id === voice?.id;
-            return (
-              <button
-                key={v.id}
-                type="button"
-                aria-pressed={on}
-                onClick={() => pickVoice(v)}
-                className={`shrink-0 flex items-center gap-2 h-11 pl-1.5 pr-4 rounded-full border whitespace-nowrap text-sm cursor-pointer transition-colors ${
-                  on
-                    ? 'border-amber-400/70 bg-amber-400/10 text-white'
-                    : 'border-white/10 text-zinc-300 hover:border-white/25 hover:text-white'
-                }`}
-              >
-                <span className="rounded-full overflow-hidden">
-                  <VoiceAvatar id={v.id} featured={v.featured} size={32} />
-                </span>
-                {v.name}
-                {v.featured && <Crown className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />}
-              </button>
-            );
-          })}
-          </div>
-          <button
-            type="button"
-            onClick={() => setBrowser('thai')}
-            className="shrink-0 flex items-center gap-2 h-11 px-4 rounded-full bg-zinc-100 hover:bg-white text-sm font-medium text-zinc-950 whitespace-nowrap cursor-pointer"
-          >
-            <Library className="w-4 h-4" />
-            {voices.length.toLocaleString()} เสียง
-          </button>
-        </div>
+  const step = (dir: -1 | 1) => {
+    const list = poolVoices.filter((v) => v.lang === voice?.lang && v.id.startsWith('w-') === voice?.id.startsWith('w-'));
+    const i = list.findIndex((v) => v.id === voice?.id);
+    const next = list[(i + dir + list.length) % list.length];
+    if (next) pickVoice(next);
+  };
 
-        {/* พื้นที่เขียนบท */}
-        <div className="flex-1 flex flex-col rounded-2xl bg-[#12151B] border border-white/[0.08] focus-within:border-white/20 transition-colors min-h-[320px] lg:min-h-[420px]">
-          <div className="relative flex-1 flex">
-            <textarea
-              ref={textarea}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault();
-                  void generate();
-                }
-              }}
-              aria-label="ข้อความที่จะให้อ่าน"
-              placeholder="พิมพ์หรือวางข้อความที่อยากให้อ่าน..."
-              className="flex-1 w-full resize-none bg-transparent p-5 sm:p-7 pr-14 sm:pr-16 text-lg sm:text-xl leading-[1.8] text-white placeholder:text-zinc-500 focus:outline-none"
-            />
-            {text && (
-              <button
-                type="button"
-                onClick={() => setText('')}
-                aria-label="ล้างข้อความ"
-                className="absolute top-3 right-3 w-10 h-10 grid place-items-center rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.06] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
+  const shelf = SHELF[pool]
+    .map((id) => poolVoices.find((v) => v.id === id))
+    .filter((v): v is VoiceItem => Boolean(v));
+  const colorOfName = (name: string) => voiceColor(voices.find((v) => v.name === name)?.id || name);
+
+  /** ไทม์ไลน์: ที่เพิ่งสร้างในรอบนี้ ต่อด้วยของเก่าจากประวัติ */
+  const clips: Clip[] = [
+    ...results.map((r): Clip => ({ ...r, when: r.when })),
+    ...past
+      .filter((g) => g.status === 'success' && g.audioUrl && !results.some((r) => r.id === g.id))
+      .map(
+        (g): Clip => ({
+          id: g.id,
+          url: g.audioUrl as string,
+          text: g.text,
+          voiceName: g.voice.replace(/^library:/, '').replace(/^(default|cloned)$/, 'เสียงเดิม'),
+          modelName: publicModelName(g.modelName),
+          when: toDate(g.createdAt),
+        })
+      ),
+  ].slice(0, 8);
+
+  const tool = (on: boolean) =>
+    `shrink-0 h-11 px-4 rounded-full text-[15px] whitespace-nowrap cursor-pointer transition-colors ${
+      on ? 'bg-white text-black font-medium' : 'bg-white/[0.08] text-zinc-200 hover:bg-white/[0.15]'
+    }`;
+
+  return (
+    <div className="space-y-5 sm:space-y-6">
+      {voice && (
+        <div className="space-y-3">
+          <VoiceStage
+            voice={voice}
+            state={preview.stateOf(voice.id)}
+            failed={preview.failedId === voice.id}
+            onPlay={() => preview.toggle(voice.id, voice.previewUrl)}
+            onStep={step}
+            onChange={() => setBrowser(voice.kind === 'mine' ? 'mine' : voice.id.startsWith('w-') ? 'world' : 'thai')}
+          />
+          <div className="flex items-center gap-2 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 py-1 [scrollbar-width:none]">
+            {shelf.map((v) => {
+              const on = v.id === voice.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => pickVoice(v)}
+                  className={`shrink-0 h-12 pl-1.5 pr-4 rounded-2xl flex items-center gap-2.5 text-[15px] whitespace-nowrap cursor-pointer border-2 transition-colors ${
+                    on ? 'border-white text-white' : 'border-transparent bg-white/[0.08] text-zinc-200 hover:bg-white/[0.15]'
+                  }`}
+                >
+                  <VoiceAvatar id={v.id} size={34} />
+                  {v.name}
+                </button>
+              );
+            })}
+            <button type="button" onClick={() => setBrowser('thai')} className="shrink-0 h-12 px-5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-[15px] whitespace-nowrap cursor-pointer">
+              ทั้งหมด {voices.length.toLocaleString()} เสียง
+            </button>
+            {poolNames.studio && (
+              <button type="button" onClick={() => setBrowser('mine')} className="shrink-0 h-12 px-5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-[15px] whitespace-nowrap flex items-center gap-2 cursor-pointer">
+                <Mic2 className="w-4 h-4" /> เสียงของฉัน
               </button>
             )}
           </div>
+        </div>
+      )}
 
-          {!text && (
-            <div className="px-5 sm:px-7 pb-5 flex flex-wrap items-center gap-2">
-              <span className="text-sm text-zinc-500 mr-1">ลองเริ่มจาก</span>
-              {EXAMPLES.map(([label, body]) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => setText(body)}
-                  className="h-9 px-3.5 rounded-full border border-white/10 text-[13px] text-zinc-300 hover:text-white hover:border-white/25 cursor-pointer"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {pool === 'studio' && text && (
-            <div className="px-5 sm:px-7 pb-4 flex flex-wrap gap-2" role="group" aria-label="ใส่อารมณ์ตรงเคอร์เซอร์">
-              {EMOTION_TAGS.map((t) => (
-                <button
-                  key={t.tag}
-                  type="button"
-                  onClick={() => insertTag(t.tag)}
-                  className="h-9 px-3.5 rounded-full bg-white/[0.05] hover:bg-white/10 text-[13px] text-zinc-300 hover:text-white cursor-pointer"
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {(error || wrongLanguage) && (
-            <p
-              role="alert"
-              className={`mx-5 sm:mx-7 mb-4 rounded-lg px-4 py-3 text-sm ${
-                error ? 'bg-red-500/10 text-red-200' : 'bg-amber-500/10 text-amber-200'
-              }`}
-            >
-              {error || `เสียง ${voice?.name} อ่านภาษาไทยไม่ได้ เลือกเสียงจากแท็บ "เสียงไทย" แทน`}
-            </p>
-          )}
-
-          <div className="sticky bottom-0 z-10 rounded-b-2xl bg-[#12151B] border-t border-white/[0.08] px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
-            <p className={`text-[13px] tabular-nums ${tooLong ? 'text-red-300' : 'text-zinc-400'}`}>
-              {chars.toLocaleString()} / {maxChars.toLocaleString()}
-              <span className="hidden sm:inline"> ตัวอักษร</span>
-              {model &&
-                model.costPerChar > 0 &&
-                !user.unlimited &&
-                ` · ใช้ ${Math.ceil(chars * model.costPerChar).toLocaleString()} โทเค็น`}
-            </p>
-            <button
-              type="button"
-              onClick={() => void generate()}
-              disabled={!canGenerate}
-              className="h-12 px-7 rounded-full bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-400 text-zinc-950 text-[15px] font-semibold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition-colors"
-            >
-              {generating && <Loader2 className="w-4 h-4 animate-spin" />}
-              {generating ? 'กำลังสร้างเสียง' : cooldown > 0 ? `รออีก ${cooldown} วินาที` : 'สร้างเสียง'}
+      {/* เขียนบท */}
+      <section className="rounded-[28px] bg-[#131315] focus-within:bg-[#17171A] transition-colors" aria-label="ข้อความ">
+        <div className="relative">
+          <textarea
+            ref={textarea}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                void generate();
+              }
+            }}
+            aria-label="ข้อความที่จะให้อ่าน"
+            placeholder={`พิมพ์ให้ ${voice?.name || 'เสียงนี้'} พูด`}
+            className="block w-full min-h-[128px] sm:min-h-[190px] [field-sizing:content] max-h-[60vh] resize-none bg-transparent px-5 sm:px-8 pt-6 sm:pt-7 pb-3 pr-16 text-xl sm:text-2xl leading-[1.75] text-white placeholder:text-zinc-500 focus:outline-none"
+          />
+          {text && (
+            <button type="button" onClick={() => setText('')} aria-label="ล้างข้อความ" className="absolute top-4 right-4 w-11 h-11 grid place-items-center rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer">
+              <X className="w-5 h-5" />
             </button>
-          </div>
+          )}
         </div>
 
-        {latest && (
-          <div className="rounded-2xl bg-[#12151B] border border-white/[0.08] p-4 sm:p-5 space-y-4">
-            <div>
-              <p className="text-sm text-zinc-200 truncate">{latest.text}</p>
-              <p className="text-[13px] text-zinc-400 mb-3">
-                {latest.voiceName} · {latest.modelName}
-              </p>
-              <WavePlayer
-                key={latest.id}
-                blob={latest.blob}
-                url={latest.url}
-                filename={`zgen-${latest.id}.${audioExtension(latest.blob.type)}`}
-                autoPlay
-              />
-            </div>
-            {older.length > 0 && (
-              <details className="border-t border-white/[0.08] pt-3">
-                <summary className="text-sm text-zinc-300 hover:text-white cursor-pointer">
-                  ก่อนหน้านี้ {older.length} รายการ
-                </summary>
-                <div className="divide-y divide-white/[0.06]">
-                  {older.map((r) => (
-                    <div key={r.id} className="py-4">
-                      <p className="text-sm text-zinc-300 truncate mb-2">
-                        {r.voiceName}: {r.text}
-                      </p>
-                      <WavePlayer
-                        blob={r.blob}
-                        url={r.url}
-                        filename={`zgen-${r.id}.${audioExtension(r.blob.type)}`}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </details>
+        {!text && (
+          <div className="px-5 sm:px-8 pb-3 flex gap-x-6 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
+            {EXAMPLES.map(([label, body]) => (
+              <button key={label} type="button" onClick={() => setText(body)} className="py-2 text-[15px] text-zinc-400 hover:text-white underline underline-offset-4 decoration-zinc-700 hover:decoration-white cursor-pointer">
+                ลอง{label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {(error || wrongLanguage) && (
+          <p role="alert" className={`mx-5 sm:mx-8 mb-4 rounded-2xl px-5 py-3.5 text-[15px] ${error ? 'bg-red-500/20 text-red-100' : 'bg-yellow-400/20 text-yellow-100'}`}>
+            {error || `เสียง ${voice?.name} อ่านภาษาไทยไม่ได้ กด "เปลี่ยนเสียง" แล้วเลือกจากแท็บเสียงไทย`}
+          </p>
+        )}
+
+        {panel && (
+          <div className="px-5 sm:px-8 pb-5">
+            {panel === 'tune' ? (
+              <div className="grid sm:grid-cols-2 gap-x-10 gap-y-5 max-w-2xl">{sliders}</div>
+            ) : (
+              <div className="flex flex-wrap gap-2" role="group" aria-label="ใส่อารมณ์ตรงเคอร์เซอร์">
+                {EMOTION_TAGS.map((t) => (
+                  <button key={t.tag} type="button" onClick={() => insertTag(t.tag)} className={tool(false)}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         )}
-      </section>
 
-      {/* แผงตั้งค่า */}
-      <aside
-        aria-label="ตั้งค่าเสียง"
-        className="order-first lg:order-none bg-[#0F1218] border-b lg:border-b-0 lg:border-l border-white/[0.08] px-4 sm:px-8 lg:px-6 py-4 lg:py-8 space-y-4 lg:space-y-7 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto"
-      >
-        <div>
-          <h2 className="hidden lg:block text-sm text-zinc-400 mb-2">รุ่น</h2>
-          <div className="grid grid-cols-2 lg:grid-cols-1 gap-2" role="radiogroup" aria-label="รุ่นเสียง">
+        <div className="px-4 sm:px-6 pb-4 sm:pb-6 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 sm:gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 [scrollbar-width:none]">
+          <div className="shrink-0 flex p-1 rounded-full bg-black" role="radiogroup" aria-label="รุ่นเสียง">
             {models.map((m) => {
               const on = m.id === model?.id;
               return (
@@ -528,72 +502,89 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
                   type="button"
                   role="radio"
                   aria-checked={on}
+                  title={m.note}
                   onClick={() => {
                     preview.stop();
                     setError('');
+                    setPanel(null);
                     setModelId(m.id);
                   }}
-                  className={`text-left rounded-xl border px-4 py-2.5 lg:py-3 cursor-pointer transition-colors ${
-                    on ? 'border-amber-400/70 bg-amber-400/[0.08]' : 'border-white/10 hover:border-white/25'
+                  className={`shrink-0 h-11 px-4 rounded-full text-[15px] whitespace-nowrap cursor-pointer transition-colors ${
+                    on ? 'bg-white text-black font-semibold' : 'text-zinc-300 hover:text-white'
                   }`}
                 >
-                  <span className="block text-[15px] font-semibold text-white">{m.displayName}</span>
-                  {m.note && <span className="hidden lg:block text-[13px] text-zinc-400 mt-0.5">{m.note}</span>}
+                  {m.displayName}
                 </button>
               );
             })}
           </div>
-        </div>
-
-        {voice && (
-          <div>
-            <h2 className="hidden lg:block text-sm text-zinc-400 mb-2">เสียง</h2>
-            <div className="flex items-center gap-3 rounded-xl border border-white/10 p-3">
-              <PreviewAvatar
-                id={voice.id}
-                name={voice.name}
-                featured={voice.featured}
-                state={preview.stateOf(voice.id)}
-                onToggle={() => preview.toggle(voice.id, voice.previewUrl)}
-                size={48}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-semibold text-white flex items-center gap-1.5">
-                  {voice.featured && <Crown className="w-4 h-4 shrink-0 text-amber-400" aria-hidden="true" />}
-                  <span className="truncate">{voice.name}</span>
-                </p>
-                <p className="text-[13px] text-zinc-400 truncate">
-                  {preview.failedId === voice.id ? 'เล่นตัวอย่างไม่ได้ ลองอีกครั้ง' : describe(voice)}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setBrowser(voice.kind === 'mine' ? 'mine' : voice.id.startsWith('w-') ? 'world' : 'thai')}
-                className="h-11 px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-sm text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <ArrowLeftRight className="w-4 h-4" /> เปลี่ยน
-              </button>
-            </div>
-            {poolNames.studio && (
-              <button
-                type="button"
-                onClick={() => setBrowser('mine')}
-                className="mt-1.5 py-2 text-sm text-zinc-300 hover:text-white flex items-center gap-2 cursor-pointer"
-              >
-                <Mic2 className="w-4 h-4" /> ใช้เสียงของฉันเอง
-              </button>
-            )}
+          <button type="button" aria-expanded={panel === 'tune'} onClick={() => setPanel(panel === 'tune' ? null : 'tune')} className={tool(panel === 'tune')}>
+            {speed === 1 && (pool !== 'free' || pitch === 0) ? 'ปรับเสียง' : `เร็ว ${Number(speed.toFixed(2))} เท่า`}
+          </button>
+          {pool === 'studio' && (
+            <button type="button" aria-expanded={panel === 'emotion'} onClick={() => setPanel(panel === 'emotion' ? null : 'emotion')} className={tool(panel === 'emotion')}>
+              ใส่อารมณ์
+            </button>
+          )}
           </div>
-        )}
+          <div className="flex items-center gap-2 sm:ml-auto">
+          <span className={`shrink-0 px-2 text-[15px] tabular-nums ${tooLong ? 'text-red-300' : 'text-zinc-400'}`}>
+            {chars.toLocaleString()} / {maxChars.toLocaleString()}
+            {model && model.costPerChar > 0 && !user.unlimited && ` · ${Math.ceil(chars * model.costPerChar).toLocaleString()} โทเค็น`}
+          </span>
+          <button
+            type="button"
+            onClick={() => void generate()}
+            disabled={!canGenerate}
+            className="flex-1 sm:flex-none h-14 px-9 rounded-2xl bg-white hover:bg-zinc-200 active:scale-[0.98] disabled:bg-zinc-800 disabled:text-zinc-400 text-black text-lg font-bold flex items-center justify-center gap-3 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition"
+          >
+            {generating && (
+              <span className="flex items-center gap-1 h-5" aria-hidden="true">
+                {[0, 1, 2, 3].map((i) => (
+                  <span key={i} className="w-1 h-full rounded-full bg-current" style={{ animation: `zg-bar 0.45s ease-in-out ${i * 0.1}s infinite alternate` }} />
+                ))}
+              </span>
+            )}
+            {generating ? 'กำลังพูด' : cooldown > 0 ? `รออีก ${cooldown} วินาที` : 'สร้างเสียง'}
+          </button>
+          </div>
+        </div>
+      </section>
 
-        <div className="hidden lg:block space-y-5">{sliders}</div>
-        <details className="lg:hidden text-sm">
-          <summary className="text-zinc-300 cursor-pointer py-1">
-            {pool === 'free' ? 'ปรับความเร็วและระดับเสียง' : 'ปรับความเร็ว'}
-          </summary>
-          <div className="space-y-4 pt-3">{sliders}</div>
-        </details>
-      </aside>
+      {/* ไทม์ไลน์เสียงที่สร้าง */}
+      {clips.length > 0 && (
+        <section className="pt-4" aria-label="เสียงที่สร้าง">
+          <h2 className="text-2xl font-bold mb-5">เสียงที่คุณสร้าง</h2>
+          <ol>
+            {clips.map((c, i) => {
+              const color = colorOfName(c.voiceName);
+              return (
+                <li key={c.id} className="grid grid-cols-[18px_minmax(0,1fr)] sm:grid-cols-[92px_18px_minmax(0,1fr)] gap-x-4">
+                  <time className="hidden sm:block text-right text-[15px] text-zinc-400 tabular-nums pt-0.5">{whenLabel(c.when)}</time>
+                  <div className="relative" aria-hidden="true">
+                    {i < clips.length - 1 && <span className="absolute left-1/2 top-2 bottom-0 -ml-px w-0.5 bg-zinc-800 translate-y-2" />}
+                    <span className="relative block w-[18px] h-[18px] mt-1 rounded-[5px]" style={{ background: color }} />
+                  </div>
+                  <div className="pb-8 min-w-0">
+                    <p className="text-[15px] text-zinc-400 mb-1">
+                      <span className="text-white font-medium">{c.voiceName}</span> · {c.modelName}
+                      <span className="sm:hidden"> · {whenLabel(c.when)}</span>
+                    </p>
+                    <p className="text-lg text-zinc-100 line-clamp-2 mb-3">{c.text}</p>
+                    <WavePlayer
+                      blob={c.blob}
+                      url={c.url}
+                      color={color}
+                      filename={`zgen-${c.id}.${c.blob ? audioExtension(c.blob.type) : c.url.includes('.wav') ? 'wav' : 'mp3'}`}
+                      autoPlay={c.id === justMade}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
 
       {browser && (
         <VoiceBrowser
@@ -605,9 +596,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
           selectedId={voice?.id || ''}
           onSelect={pickVoice}
           favorites={favorites}
-          onToggleFavorite={(id) =>
-            setFavorites((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]))
-          }
+          onToggleFavorite={(id) => setFavorites((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]))}
           onDeleteMine={deleteMine}
           clonePanel={
             <ClonePanel
