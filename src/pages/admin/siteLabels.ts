@@ -68,6 +68,7 @@ export const LABELS: Record<string, string | [string, string]> = {
   'studio.emotions': ['ปุ่มอารมณ์', 'แท็กเป็นภาษาอังกฤษในวงเล็บเหลี่ยม เช่น [calm]'],
   'studio.emotions.label': 'ชื่อปุ่ม',
   'studio.emotions.tag': 'แท็ก',
+  'studio.showUses': 'แสดงยอดใช้ของแต่ละเสียง',
   'studio.showMine': 'ให้ผู้ใช้โคลนเสียงตัวเองได้',
   'studio.showClips': 'แสดงไทม์ไลน์เสียงที่สร้าง',
   'studio.clipsTitle': 'หัวข้อไทม์ไลน์',

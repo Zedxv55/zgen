@@ -19,7 +19,7 @@ import {
   setDefaultModel,
 } from '../services/firestoreService';
 import { loadUsage } from '../services/usage';
-import { loadSite, useSetSite } from '../site/SiteContext';
+import { loadSite, useSetSite, useSite } from '../site/SiteContext';
 import { refreshSiteStats, type SiteStats } from '../services/siteStats';
 import { adminEngines, requestSpeechGeneration } from '../services/ttsClient';
 import type { ModelVoice, TTSModel, UserProfile } from '../types/studio';
@@ -77,6 +77,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+  const site = useSite();
   const setSite = useSetSite();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -772,7 +773,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               type="button"
               onClick={() =>
                 loadUsage(undefined, true)
-                  .then((u) => refreshSiteStats(u, true))
+                  .then((u) => refreshSiteStats(u, true, site.studio.voiceEdits))
                   .then((st) => {
                     setSiteStats(st);
                     onSystemConfigChanged();

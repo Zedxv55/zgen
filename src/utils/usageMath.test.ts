@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SITE, mergeSite, safeUrl } from '../site/content';
+import { usesById } from '../data/voices';
 import { findBestStart } from './bestClip';
 import { addRecord, addUse, totalChars, maskEmail, rankPeople, type Usage } from './usageMath';
 
@@ -65,4 +66,18 @@ test('เมนูแบบเก่ายังใช้ได้ และค�
   for (const bad of ['javascript:alert(1)', '//evil.com', 'data:text/html,x', '']) assert.equal(safeUrl(bad), '');
   for (const ok of ['/p/terms', 'https://a.b', 'mailto:a@b.c']) assert.equal(safeUrl(ok), ok);
   assert.deepEqual(mergeSite(JSON.parse(JSON.stringify(DEFAULT_SITE))), DEFAULT_SITE);
+});
+
+test('ยอดใช้แต่ละเสียง แยกรุ่นที่ชื่อซ้ำ ชื่อที่แก้แล้ว และไม่นับเสียงส่วนตัว', () => {
+  const u = blank();
+  const g = (voice: string, modelName: string, isCloned = false) => addRecord(u, { uid: 'a', userEmail: 'a@b.c', text: 'x', status: 'success', voice, modelName, isCloned }, new Date());
+  g('Liam', 'zgen v1');
+  g('Liam', 'fish-audio');
+  g('Liam', 'zgen free');
+  g('พี่แอต', 'zgen v1');
+  g('Luna', 'zgen v1');
+  g('เสียงผม', 'zgen v1', true);
+  g('ไม่รู้จัก', 'zgen v1');
+  const ids = usesById(u.voices || {}, [{ id: 'sv1', name: 'Luna' }], [{ id: 'builtin-atlas', name: 'พี่แอต', desc: '', crown: false }]);
+  assert.deepEqual(ids, { 'builtin-liam': 2, 'w-en-ca-liam': 1, 'builtin-atlas': 1, sv1: 1 });
 });

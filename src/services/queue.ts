@@ -17,6 +17,8 @@ export interface JobInput {
   modelName: string;
   text: string;
   voiceName: string;
+  /** รหัสเสียงของเว็บ ใช้นับยอดนิยม (เสียงส่วนตัว = ว่าง) */
+  voiceId?: string;
   cloned: boolean;
   /** รหัสเสียงที่ส่งให้เซิร์ฟเวอร์ (zgen free หรือเสียงในตัวของรุ่น) */
   voice?: string;
@@ -181,7 +183,7 @@ async function work(job: Job): Promise<void> {
   state.finished.slice(KEEP_FINISHED - 1).forEach((f) => URL.revokeObjectURL(f.url));
   set({ jobs: state.jobs.filter((j) => j.id !== job.id), finished: [item, ...state.finished.slice(0, KEEP_FINISHED - 1)] });
   void putClip({ id: finalId, uid: job.uid, blob, at: item.at, text: job.text, voice: job.voiceName, model: job.modelName }).catch(() => {});
-  void bumpClip(countChars(job.text));
+  void bumpClip(countChars(job.text), job.voiceId);
   void record(job, finalId, 'success', Date.now() - started, undefined, cost);
 }
 

@@ -747,7 +747,7 @@ async function liveNumbers(docsUrl) {
   if (status === 200) {
     const f = fields;
     liveHit = {
-      live: { users: num(f.users), clips: num(f.clips), chars: num(f.chars), views: num(f.views), days: nums(f.days), viewDays: nums(f.viewDays) },
+      live: { users: num(f.users), clips: num(f.clips), chars: num(f.chars), views: num(f.views), days: nums(f.days), viewDays: nums(f.viewDays), voices: nums(f.voices) },
       at: Date.now()
     };
   } else if (status === 404 || status === 403) liveHit = { live: null, at: Date.now() };
@@ -930,6 +930,7 @@ var DEFAULT_SITE = {
     ],
     hiddenVoices: [],
     voiceEdits: [],
+    showUses: true,
     showMine: true,
     showClips: true,
     clipsTitle: "\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E17\u0E35\u0E48\u0E04\u0E38\u0E13\u0E2A\u0E23\u0E49\u0E32\u0E07"

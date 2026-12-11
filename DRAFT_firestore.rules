@@ -365,11 +365,20 @@ service cloud.firestore {
         return incoming()[field].diff(existing()[field]).affectedKeys().hasOnly([k])
           && incoming()[field][k] == existing()[field].get(k, 0) + 1;
       }
+      // ยอดใช้ของแต่ละเสียง: ไม่เปลี่ยน หรือเสียงที่บอกไว้ใน lastVoice เพิ่มขึ้น 1
+      function oneVoice() {
+        let now = incoming().get('voices', {});
+        let was = existing().get('voices', {});
+        let v = incoming().get('lastVoice', '');
+        return now == was || (now.diff(was).affectedKeys().hasOnly([v]) && now.get(v, 0) == was.get(v, 0) + 1);
+      }
       function validLive() {
-        return incoming().keys().hasOnly(['users', 'clips', 'chars', 'views', 'days', 'viewDays'])
+        return incoming().keys().hasOnly(['users', 'clips', 'chars', 'views', 'days', 'viewDays', 'voices', 'lastVoice'])
           && incoming().users is int && incoming().clips is int && incoming().chars is int && incoming().views is int
           && incoming().days is map && incoming().days.size() <= 100
-          && incoming().viewDays is map && incoming().viewDays.size() <= 400;
+          && incoming().viewDays is map && incoming().viewDays.size() <= 400
+          && (!('voices' in incoming()) || (incoming().voices is map && incoming().voices.size() <= 1500))
+          && (!('lastVoice' in incoming()) || (incoming().lastVoice is string && incoming().lastVoice.matches('^[A-Za-z0-9_-]{1,60}$')));
       }
       allow get: if id == 'site';
       allow list, delete: if false;
@@ -377,7 +386,7 @@ service cloud.firestore {
       allow update: if id == 'site' && validLive() && (
         isAdmin()
         || (onlyChanged(['views', 'viewDays']) && incoming().views == existing().views + 1 && plusOneToday('viewDays'))
-        || (isVerifiedUser() && onlyChanged(['clips', 'chars', 'days'])
+        || (isVerifiedUser() && onlyChanged(['clips', 'chars', 'days', 'voices', 'lastVoice']) && oneVoice()
           && incoming().clips == existing().clips + 1
           && incoming().chars > existing().chars && incoming().chars <= existing().chars + 50000
           && plusOneToday('days'))

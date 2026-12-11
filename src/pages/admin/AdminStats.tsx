@@ -3,6 +3,7 @@ import { Crown, ImageDown, RefreshCw } from 'lucide-react';
 import { fetchLive, liveDay, useLive } from '../../services/live';
 import { refreshSiteStats, type SiteStats } from '../../services/siteStats';
 import { dayKey, loadUsage, maskEmail, rankPeople, type Usage } from '../../services/usage';
+import { useSite } from '../../site/SiteContext';
 import { RulesHelp } from './RulesHelp';
 import { drawPoster } from './poster';
 
@@ -19,6 +20,7 @@ const chip = (on: boolean) =>
 
 /** สรุปการใช้งาน กับอันดับคนใช้เยอะ มีมุมมองสำหรับแคปไปโพสต์ที่ปิดอีเมลให้ */
 export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError }) => {
+  const { studio } = useSite();
   const [usage, setUsage] = useState<Usage | null>(null);
   const [site, setSite] = useState<SiteStats | null>(null);
   const [reading, setReading] = useState(0);
@@ -34,9 +36,13 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
     try {
       // ยังไม่มีตัวเลขสด: อ่านของจริงแล้วสร้างให้
       const has = await fetchLive().catch(() => null);
-      const u = await loadUsage(setReading, fresh || !has);
+      const u = await loadUsage(setReading, fresh || !has || Boolean(localStorage.getItem('zgen:liveBlocked')));
       setUsage(u);
-      setSite(await refreshSiteStats(u));
+      const st = await refreshSiteStats(u, false, studio.voiceEdits);
+      setSite(st);
+      // เพิ่งวางกฎใหม่: รอบหน้าอ่านสดทันที ไม่รอ 10 นาที
+      if (st?.liveBlocked) localStorage.setItem('zgen:liveBlocked', '1');
+      else localStorage.removeItem('zgen:liveBlocked');
     } catch {
       onError('อ่านสถิติไม่สำเร็จ ลองใหม่อีกครั้ง');
     } finally {

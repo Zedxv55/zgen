@@ -9,7 +9,9 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { isPermissionError } from './voiceLibrary';
+import { usesById } from '../data/voices';
+import type { VoiceEdit } from '../site/content';
+import { isPermissionError, listVoices } from './voiceLibrary';
 import { liveDay, syncLive } from './live';
 import { dayKey, totalChars, type Usage } from '../utils/usageMath';
 
@@ -54,7 +56,7 @@ export function moreThan(n: number): number {
 }
 
 /** อัปเดตตัวเลขหน้าปก จากสถิติที่แอดมินอ่านไว้แล้ว นับจำนวนผู้ใช้ใหม่อย่างมากชั่วโมงละครั้ง */
-export async function refreshSiteStats(u: Usage, force = false): Promise<SiteStats | null> {
+export async function refreshSiteStats(u: Usage, force = false, edits: VoiceEdit[] = []): Promise<SiteStats | null> {
   const ref = doc(db, 'system', 'config');
   const snap = await getDoc(ref);
   const old = parseStats(snap.data()?.updatedBy as string | undefined);
@@ -83,7 +85,8 @@ export async function refreshSiteStats(u: Usage, force = false): Promise<SiteSta
         return [liveDay(d), perDay.get(dayKey(d)) || 0] as const;
       }).filter(([, n]) => n > 0)
     );
-    return syncLive({ users, counted, clips, chars, days: liveDays }).then(
+    const voices = usesById(u.voices || {}, await listVoices(true).catch(() => []), edits);
+    return syncLive({ users, counted, clips, chars, days: liveDays, voices }).then(
       () => false,
       (err) => isPermissionError(err)
     );

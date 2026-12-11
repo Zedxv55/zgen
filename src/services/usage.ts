@@ -11,7 +11,7 @@ export * from '../utils/usageMath';
  * อ่านทั้งหมดครั้งเดียวแล้วจำผลไว้ในเครื่อง ครั้งต่อไปอ่านเฉพาะรายการใหม่
  * จึงไม่เปลืองโควตา Firestore แม้มีประวัติหลายแสนรายการ
  */
-const KEY = 'usage-v2';
+const KEY = 'usage-v3';
 const PAGE = 1000;
 
 const empty = (): Usage => ({ people: {}, errors: {}, recentErrors: [], cursor: null, apiCursor: null, at: 0 });

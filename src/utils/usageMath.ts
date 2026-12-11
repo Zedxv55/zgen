@@ -17,6 +17,8 @@ export interface Usage {
   apiCursor: { s: number; n: number } | null;
   /** อ่านการใช้ผ่าน API ไม่ได้ เพราะยังไม่ได้อัปเดตกฎฐานข้อมูล */
   apiBlocked?: boolean;
+  /** "f:ชื่อ" (zgen free) หรือ "s:ชื่อ" (รุ่นอื่น) -> ใช้ไปกี่ครั้ง */
+  voices?: Record<string, number>;
   /** เวลาที่อ่านล่าสุด */
   at: number;
 }
@@ -25,12 +27,16 @@ export function dayKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function addRecord(u: Usage, g: Pick<GenerationRecord, 'uid' | 'userEmail' | 'text' | 'status' | 'error'>, when: Date): void {
+export function addRecord(u: Usage, g: Pick<GenerationRecord, 'uid' | 'userEmail' | 'text' | 'status' | 'error'> & Partial<Pick<GenerationRecord, 'voice' | 'modelName' | 'isCloned'>>, when: Date): void {
   const day = dayKey(when);
   if (g.status !== 'success') {
     u.errors[day] = (u.errors[day] || 0) + 1;
     u.recentErrors = [{ email: g.userEmail || '', message: g.error || '', at: when.getTime() }, ...u.recentErrors].slice(0, 20);
     return;
+  }
+  if (g.voice && !g.isCloned) {
+    const k = `${/free/i.test(g.modelName || '') ? 'f' : 's'}:${g.voice.replace(/^library:/, '')}`;
+    u.voices = { ...u.voices, [k]: (u.voices?.[k] || 0) + 1 };
   }
   addUse(u, g.uid, countChars((g.text || '').trim()), when, g.userEmail);
 }

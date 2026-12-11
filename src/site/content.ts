@@ -132,6 +132,7 @@ export const DEFAULT_SITE = {
     ],
     hiddenVoices: [] as string[],
     voiceEdits: [] as VoiceEdit[],
+    showUses: true,
     showMine: true,
     showClips: true,
     clipsTitle: 'เสียงที่คุณสร้าง',

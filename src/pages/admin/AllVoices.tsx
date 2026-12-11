@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Crown, Eye, EyeOff, Search } from 'lucide-react';
 import { PreviewAvatar } from '../../components/VoiceAvatar';
 import { ALL_VOICES } from '../../data/voices';
+import { usesLabel, useVoiceUses } from '../../services/live';
 import { isPermissionError } from '../../services/voiceLibrary';
 import type { VoiceEdit } from '../../site/content';
 import { saveSite, useSetSite, useSite } from '../../site/SiteContext';
@@ -16,10 +17,11 @@ export const AllVoices: React.FC<{ onNotice: (m: string) => void; onError: (m: s
   const site = useSite();
   const setSite = useSetSite();
   const preview = usePreview();
+  const uses = useVoiceUses();
   const [edits, setEdits] = useState<VoiceEdit[]>(() => site.studio.voiceEdits.filter((e) => OURS.has(e.id)));
   const [hidden, setHidden] = useState<string[]>(site.studio.hiddenVoices);
   const [search, setSearch] = useState('');
-  const [only, setOnly] = useState<'all' | 'edited' | 'hidden'>('all');
+  const [only, setOnly] = useState<'all' | 'hot' | 'edited' | 'hidden'>('all');
   const [count, setCount] = useState(PAGE);
   const [needRules, setNeedRules] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -38,14 +40,16 @@ export const AllVoices: React.FC<{ onNotice: (m: string) => void; onError: (m: s
   }, [site]);
   const q = search.trim().toLowerCase();
   const list = useMemo(
-    () =>
-      ALL_VOICES.filter((v) => {
+    () => {
+      const found = ALL_VOICES.filter((v) => {
         const e = edits.find((x) => x.id === v.id);
         if (only === 'edited' && !e) return false;
         if (only === 'hidden' && !hidden.includes(v.id)) return false;
         return !q || `${v.name} ${e?.name || ''} ${v.langName} ${v.desc} ${v.id}`.toLowerCase().includes(q);
-      }),
-    [q, only, edits, hidden]
+      });
+      return only === 'hot' ? found.filter((v) => uses[v.id] > 0).sort((a, b) => uses[b.id] - uses[a.id]) : found;
+    },
+    [q, only, edits, hidden, uses]
   );
 
   const edit = (id: string, patch: Partial<VoiceEdit>) => {
@@ -94,6 +98,7 @@ export const AllVoices: React.FC<{ onNotice: (m: string) => void; onError: (m: s
         </div>
         <select value={only} onChange={(e) => setOnly(e.target.value as typeof only)} aria-label="กรองเสียง" className="h-12 rounded-xl bg-panel px-4 cursor-pointer">
           <option value="all">ทุกเสียง</option>
+          <option value="hot">ยอดฮิต</option>
           <option value="edited">ที่แก้ไว้ ({edits.length})</option>
           <option value="hidden">ที่ซ่อนไว้ ({hidden.length})</option>
         </select>
@@ -109,6 +114,7 @@ export const AllVoices: React.FC<{ onNotice: (m: string) => void; onError: (m: s
               <div className="flex-1 min-w-0">
                 <input value={e?.name || v.name} maxLength={60} aria-label={`ชื่อเสียง ${v.name}`} onChange={(x) => edit(v.id, { name: x.target.value === v.name ? '' : x.target.value })} className={`${input} text-[17px] font-semibold`} />
                 <input value={e?.desc || v.desc} maxLength={120} placeholder={`${v.langName} เพิ่มคำอธิบาย`} aria-label={`คำอธิบาย ${v.name}`} onChange={(x) => edit(v.id, { desc: x.target.value === v.desc ? '' : x.target.value })} className={`${input} text-sm text-zinc-400 placeholder:text-zinc-500`} />
+                {uses[v.id] > 0 && <p className="text-sm text-zinc-400 tabular-nums">{usesLabel(uses[v.id])}</p>}
               </div>
               <button type="button" className={icon} aria-pressed={crown} aria-label={`มงกุฎ ${v.name}`} title="ติดมงกุฎ" onClick={() => edit(v.id, { crown: !crown })}>
                 <Crown className={`w-5 h-5 ${crown ? 'text-gold fill-current' : 'text-zinc-500'}`} />

@@ -15,6 +15,8 @@ export interface Live {
   /** วัน (เวลาไทย เช่น 2026-12-9 ไม่เติมศูนย์) -> จำนวนครั้ง */
   days: Record<string, number>;
   viewDays: Record<string, number>;
+  /** รหัสเสียง -> ใช้ไปกี่ครั้ง */
+  voices?: Record<string, number>;
 }
 
 const EVERY = 20_000;
@@ -55,8 +57,34 @@ export function useLive(): Live | null {
   return live;
 }
 
-export const bumpClip = (chars: number) =>
-  updateDoc(ref(), 'clips', increment(1), 'chars', increment(Math.min(50_000, Math.max(1, chars))), new FieldPath('days', liveDay()), increment(1)).catch(() => {});
+/** สร้างเสียงสำเร็จ 1 ครั้ง voiceId = เสียงของเว็บที่ใช้ (เสียงส่วนตัวไม่นับแยก) */
+export async function bumpClip(chars: number, voiceId?: string): Promise<void> {
+  const base = ['chars', increment(Math.min(50_000, Math.max(1, chars))), new FieldPath('days', liveDay()), increment(1)] as const;
+  const save = (...more: unknown[]) => updateDoc(ref(), 'clips', increment(1), ...base, ...more);
+  try {
+    if (!voiceId) throw new Error();
+    await save(new FieldPath('voices', voiceId), increment(1), 'lastVoice', voiceId);
+  } catch {
+    // เสียงส่วนตัว หรือกฎฐานข้อมูลยังไม่รับยอดรายเสียง
+    await save().catch(() => {});
+  }
+}
+
+/** ยอดใช้ของแต่ละเสียง ถามใหม่เมื่อ key เปลี่ยน */
+export function useVoiceUses(key?: string): Record<string, number> {
+  const [uses, setUses] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let on = true;
+    fetchLive().then((l) => on && l?.voices && setUses(l.voices)).catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [key]);
+  return uses;
+}
+
+export const usesLabel = (n: number): string =>
+  `ใช้แล้ว ${n < 10_000 ? n.toLocaleString() : new Intl.NumberFormat('th-TH', { notation: 'compact', maximumFractionDigits: 1 }).format(n)} ครั้ง`;
 
 export const bumpUser = () => updateDoc(ref(), 'users', increment(1)).catch(() => {});
 
@@ -73,9 +101,10 @@ export function countVisit(): void {
 }
 
 /** แอดมิน: ตั้งตัวเลขให้ตรงกับที่นับจริง ไม่แตะยอดคนเข้าชม */
-export async function syncLive(real: { users: number; counted: boolean; clips: number; chars: number; days: Record<string, number> }): Promise<void> {
+export async function syncLive(real: { users: number; counted: boolean; clips: number; chars: number; days: Record<string, number>; voices: Record<string, number> }): Promise<void> {
   const old = (await getDoc(ref())).data() as Live | undefined;
   const { users, counted, ...rest } = real;
+  for (const [id, n] of Object.entries(old?.voices || {})) rest.voices[id] = Math.max(n, rest.voices[id] || 0);
   if (!old) return setDoc(ref(), { ...rest, users, views: 0, viewDays: {} });
   const recent = Object.fromEntries(Object.entries(old.viewDays || {}).filter(([d]) => Date.now() - new Date(d.replace(/-/g, '/')).getTime() < 40 * 86_400_000));
   await updateDoc(ref(), {

@@ -1,10 +1,13 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Crown, Loader2, Pause, Play } from 'lucide-react';
 import type { VoiceItem } from '../data/voices';
+import { usesLabel } from '../services/live';
 import { hashOf, voiceColor } from '../utils/voiceColor';
 
 interface VoiceStageProps {
   voice: VoiceItem;
+  /** ใช้ไปแล้วกี่ครั้ง */
+  uses?: number;
   state: 'idle' | 'loading' | 'playing';
   failed: boolean;
   onPlay: () => void;
@@ -15,7 +18,7 @@ interface VoiceStageProps {
 const BARS = 44;
 
 /** เวทีของเสียงที่เลือก: ทั้งแผ่นเป็นสีของเสียงนั้น คลื่นเปลี่ยนรูปตามเสียงและขยับตอนเล่น */
-export const VoiceStage: React.FC<VoiceStageProps> = ({ voice, state, failed, onPlay, onStep, onChange }) => {
+export const VoiceStage: React.FC<VoiceStageProps> = ({ voice, uses, state, failed, onPlay, onStep, onChange }) => {
   const h = hashOf(voice.id);
   const heights = Array.from({ length: BARS }, (_, i) => {
     const wave = Math.abs(Math.sin(i * 0.37 + (h % 13)) * Math.cos(i * 0.11 + (h % 7)));
@@ -66,7 +69,7 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({ voice, state, failed, on
               {voice.featured && <Crown className="w-6 h-6 sm:w-8 sm:h-8 shrink-0 fill-current" aria-label="เสียงเด่น" />}
             </p>
             <p className="text-base sm:text-lg truncate" aria-live="polite">
-              {failed ? 'เล่นตัวอย่างไม่ได้ ลองอีกครั้ง' : desc}
+              {failed ? 'เล่นตัวอย่างไม่ได้ ลองอีกครั้ง' : [desc, uses ? usesLabel(uses) : ''].filter(Boolean).join(' · ')}
             </p>
           </div>
         </div>

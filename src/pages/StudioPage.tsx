@@ -6,6 +6,7 @@ import { type BrowserTab, VoiceBrowser } from '../components/VoiceBrowser';
 import { VoiceStage } from '../components/VoiceStage';
 import { WavePlayer } from '../components/WavePlayer';
 import { buildVoices, modelPool, type VoiceItem, type VoicePool } from '../data/voices';
+import { useVoiceUses } from '../services/live';
 import { cancelJob, enqueue, retryJob, useQueue } from '../services/queue';
 import { deleteMyVoice, liveClips, myVoices } from '../services/localStore';
 import { listVoices, resolveAudio } from '../services/voiceLibrary';
@@ -259,6 +260,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
       modelName: model.displayName,
       text: text.trim(),
       voiceName: voice.name,
+      voiceId: voice.kind === 'mine' ? undefined : voice.id,
       cloned: voice.kind === 'mine',
       voice: pool === 'free' ? voice.id : native,
       reference: pool === 'studio' && !native ? () => referenceOf(voice) : undefined,
@@ -270,8 +272,10 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     setTimeout(() => queueBox.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50);
   };
 
-  // สร้างเสร็จ: อัปเดตยอดโทเค็น
+  // สร้างเสร็จ: อัปเดตยอดโทเค็นและยอดใช้เสียง
   const lastDone = finished[0]?.id;
+  const counted = useVoiceUses(lastDone);
+  const uses = site.studio.showUses ? counted : {};
   useEffect(() => {
     if (lastDone) onGenerated?.();
   }, [lastDone]);
@@ -352,6 +356,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
         <div className="space-y-3">
           <VoiceStage
             voice={voice}
+            uses={uses[voice.id]}
             state={preview.stateOf(voice.id)}
             failed={preview.failedId === voice.id}
             onPlay={() => preview.toggle(voice.id, voice.previewUrl)}
@@ -590,6 +595,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
           onTab={setBrowser}
           onClose={() => setBrowser(null)}
           voices={voices}
+          uses={uses}
           poolNames={poolNames}
           selectedId={voice?.id || ''}
           onSelect={pickVoice}

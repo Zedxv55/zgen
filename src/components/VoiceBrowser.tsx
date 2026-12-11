@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Crown, Heart, Search, Trash2, X } from 'lucide-react';
+import { Check, Crown, Flame, Heart, Search, Trash2, X } from 'lucide-react';
 import type { VoiceItem, VoicePool } from '../data/voices';
+import { usesLabel } from '../services/live';
 import { usePreview } from '../utils/usePreview';
 import { VOICE_CATEGORIES } from '../utils/studioLogic';
 import { PreviewAvatar } from './VoiceAvatar';
@@ -12,6 +13,8 @@ interface VoiceBrowserProps {
   onTab: (tab: BrowserTab) => void;
   onClose: () => void;
   voices: VoiceItem[];
+  /** ยอดใช้ของแต่ละเสียง ว่าง = ไม่แสดง */
+  uses: Record<string, number>;
   poolNames: Partial<Record<VoicePool, string>>;
   selectedId: string;
   onSelect: (v: VoiceItem) => void;
@@ -34,7 +37,7 @@ const selectCls =
   'h-11 rounded-full bg-black border border-white/10 hover:border-white/25 pl-4 pr-8 text-[15px] text-zinc-200 cursor-pointer focus:outline-none focus-visible:border-brand-400';
 
 export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
-  const { tab, onTab, onClose, voices, poolNames, selectedId, favorites } = props;
+  const { tab, onTab, onClose, voices, uses, poolNames, selectedId, favorites } = props;
   const dialog = useRef<HTMLDialogElement | null>(null);
   const preview = usePreview();
   const [query, setQuery] = useState('');
@@ -42,12 +45,14 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
   const [gender, setGender] = useState('');
   const [lang, setLang] = useState('');
   const [pool, setPool] = useState<VoicePool | 'all'>('all');
+  const [sort, setSort] = useState<'pick' | 'hot' | 'name'>('pick');
   const [shown, setShown] = useState(PAGE);
+  const hasUses = Object.keys(uses).length > 0;
 
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
-  useEffect(() => setShown(PAGE), [query, cat, gender, lang, pool, tab]);
+  useEffect(() => setShown(PAGE), [query, cat, gender, lang, pool, sort, tab]);
 
   const inTab = useMemo(
     () =>
@@ -72,6 +77,8 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
       (tab !== 'world' || !lang || v.lang === lang) &&
       (!q || `${v.name} ${v.desc} ${v.langName} ${v.region} ${v.badge || ''}`.toLowerCase().includes(q))
   );
+  if (sort === 'hot') filtered.sort((a, b) => (uses[b.id] || 0) - (uses[a.id] || 0));
+  if (sort === 'name') filtered.sort((a, b) => a.name.localeCompare(b.name, 'th'));
   const cats = VOICE_CATEGORIES.filter((c) => inTab.some((v) => v.cats.includes(c.id)));
   const pools = (Object.keys(poolNames) as VoicePool[]).filter((p) => inTab.some((v) => v.pool === p));
 
@@ -150,6 +157,13 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
                     ))}
                   </select>
                 )}
+                {hasUses && (
+                  <select aria-label="เรียงตาม" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className={selectCls}>
+                    <option value="pick">แนะนำ</option>
+                    <option value="hot">ยอดฮิต</option>
+                    <option value="name">ชื่อ</option>
+                  </select>
+                )}
                 <select aria-label="เพศของเสียง" value={gender} onChange={(e) => setGender(e.target.value)} className={selectCls}>
                   <option value="">ชายและหญิง</option>
                   <option value="f">เสียงหญิง</option>
@@ -202,7 +216,7 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
           )}
 
           <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {filtered.slice(0, shown).map((v) => {
+            {filtered.slice(0, shown).map((v, i) => {
               const on = v.id === selectedId;
               const fav = favorites.includes(v.id);
               return (
@@ -218,6 +232,7 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-1.5 text-base font-semibold text-white">
                       {v.featured && <Crown className="w-4 h-4 shrink-0 text-gold fill-current" aria-label="เสียงเด่น" />}
+                      {sort === 'hot' && i < 3 && uses[v.id] > 0 && <span className="shrink-0 text-gold tabular-nums">{i + 1}</span>}
                       <span className="truncate">{v.name}</span>
                       {on && <Check className="w-4 h-4 shrink-0 text-brand-400" aria-label="เลือกอยู่" />}
                     </p>
@@ -225,6 +240,12 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
                       {preview.failedId === v.id ? 'เล่นตัวอย่างไม่ได้ ลองอีกครั้ง' : v.desc || [v.langName, v.region].filter(Boolean).join(' · ')}
                     </p>
                     <p className="text-xs text-zinc-500 truncate mt-0.5">
+                      {uses[v.id] > 0 && (
+                        <span className="text-zinc-300 tabular-nums">
+                          <Flame className="inline w-3.5 h-3.5 -mt-0.5 mr-1" aria-hidden="true" />
+                          {usesLabel(uses[v.id])} ·{' '}
+                        </span>
+                      )}
                       {[poolNames[v.pool], v.gender && (v.gender === 'f' ? 'หญิง' : 'ชาย')].filter(Boolean).join(' · ')}
                     </p>
                   </div>

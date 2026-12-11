@@ -77,7 +77,7 @@ export async function liveNumbers(docsUrl: string): Promise<Record<string, unkno
   if (status === 200) {
     const f = fields as unknown as Record<string, Value>;
     liveHit = {
-      live: { users: num(f.users), clips: num(f.clips), chars: num(f.chars), views: num(f.views), days: nums(f.days), viewDays: nums(f.viewDays) },
+      live: { users: num(f.users), clips: num(f.clips), chars: num(f.chars), views: num(f.views), days: nums(f.days), viewDays: nums(f.viewDays), voices: nums(f.voices) },
       at: Date.now(),
     };
   } else if (status === 404 || status === 403) liveHit = { live: null, at: Date.now() };
