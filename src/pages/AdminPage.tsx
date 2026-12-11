@@ -2,42 +2,29 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  BarChart3,
-  Cpu,
   Loader2,
   Play,
   Plus,
-  Search,
-  Settings,
   Star,
   Trash2,
-  Users,
-  Mic,
 } from 'lucide-react';
 import { AudioPlayer } from '../components/AudioPlayer';
 import { auth } from '../lib/firebase';
-import { SharedVoicesAdmin } from '../components/SharedVoicesAdmin';
 import {
   deleteModel,
   fetchAllModels,
-  fetchAllUsersAdmin,
-  fetchRecentGenerationsAdmin,
   fetchSystemConfig,
-  formatThaiDate,
-  resetAllUsersTokensAdmin,
   saveModel,
   saveSystemConfig,
   setDefaultModel,
-  updateUserAdminFields,
 } from '../services/firestoreService';
 import { refreshSiteStats, type SiteStats } from '../services/siteStats';
 import { adminEngines, requestSpeechGeneration } from '../services/ttsClient';
-import type {
-  GenerationRecord,
-  ModelVoice,
-  TTSModel,
-  UserProfile,
-} from '../types/studio';
+import type { ModelVoice, TTSModel, UserProfile } from '../types/studio';
+import { AdminSite } from './admin/AdminSite';
+import { AdminStats } from './admin/AdminStats';
+import { AdminUsers } from './admin/AdminUsers';
+import { AdminVoices } from './admin/AdminVoices';
 import { DEFAULT_VERSIONS, FREE_POOL, generateSafeId, isAdminEmail, isVersionId, usesFreePool } from '../utils/studioLogic';
 
 /** ต้องตรงกับ server/versions.ts */
@@ -51,14 +38,36 @@ interface AdminPageProps {
   onSystemConfigChanged: () => void;
 }
 
-type AdminTab = 'models' | 'voices' | 'users' | 'stats' | 'settings';
+type AdminTab = 'stats' | 'site' | 'users' | 'voices' | 'models' | 'settings';
+const TABS: Array<[AdminTab, string]> = [
+  ['stats', 'สรุป'],
+  ['site', 'หน้าเว็บ'],
+  ['users', 'ผู้ใช้'],
+  ['voices', 'คลังเสียง'],
+  ['models', 'รุ่น zgen'],
+  ['settings', 'ระบบ'],
+];
+/** แท็บอยู่ในที่อยู่เว็บ (/admin/users) รีเฟรชแล้วอยู่ที่เดิม */
+const tabFromPath = (): AdminTab => {
+  const t = window.location.pathname.split('/')[2];
+  return TABS.find(([id]) => id === t)?.[0] || 'stats';
+};
 
 export const AdminPage: React.FC<AdminPageProps> = ({
   currentUser,
   onModelsChanged,
   onSystemConfigChanged,
 }) => {
-  const [tab, setTab] = useState<AdminTab>('models');
+  const [tab, setTabState] = useState<AdminTab>(tabFromPath);
+  const setTab = (t: AdminTab) => {
+    setTabState(t);
+    window.history.pushState({}, '', `/admin/${t}`);
+  };
+  useEffect(() => {
+    const onPop = () => setTabState(tabFromPath());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -74,16 +83,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [testAudioUrl, setTestAudioUrl] = useState<string>('');
   const [testAudioModelName, setTestAudioModelName] = useState<string>('');
 
-  // Users state
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [userSearch, setUserSearch] = useState('');
-  const [tokenAdjustMap, setTokenAdjustMap] = useState<Record<string, string>>({});
-  const [showResetAllModal, setShowResetAllModal] = useState(false);
-  const [resetAllAmount, setResetAllAmount] = useState('10000');
-  const [resettingAll, setResettingAll] = useState(false);
-
-  // Stats state
-  const [logs, setLogs] = useState<GenerationRecord[]>([]);
   const [loadingData, setLoadingData] = useState(false);
 
   // Settings state
@@ -120,15 +119,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setLoadingData(true);
     setError('');
     try {
-      const [m, u, g, cfg] = await Promise.all([
-        fetchAllModels(),
-        fetchAllUsersAdmin(),
-        fetchRecentGenerationsAdmin(),
-        fetchSystemConfig(),
-      ]);
+      const [m, cfg] = await Promise.all([fetchAllModels(), fetchSystemConfig()]);
       await applyModels(m);
-      setUsers(u);
-      setLogs(g);
       setAllowSignups(cfg.allowSignups);
       setAnnouncement(cfg.announcement);
     } catch (err) {
@@ -326,53 +318,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
-  // --- Users Handlers ---
-  const handleUpdateUser = async (
-    target: UserProfile,
-    patch: Partial<Pick<UserProfile, 'role' | 'disabled' | 'unlimited' | 'tokenBalance'>>
-  ) => {
-    setError('');
-    try {
-      await updateUserAdminFields(target.uid, patch);
-      setUsers((prev) =>
-        prev.map((u) => (u.uid === target.uid ? { ...u, ...patch } : u))
-      );
-      flashNotice(`อัปเดตบัญชี ${target.email} แล้ว`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'อัปเดตผู้ใช้ไม่สำเร็จ');
-    }
-  };
-
-  const handleAdjustTokens = async (target: UserProfile, mode: 'add' | 'sub' | 'set') => {
-    const raw = Number(tokenAdjustMap[target.uid] || 0);
-    if (!Number.isFinite(raw) || raw < 0) return;
-    let next = target.tokenBalance;
-    if (mode === 'add') next = target.tokenBalance + raw;
-    if (mode === 'sub') next = Math.max(0, target.tokenBalance - raw);
-    if (mode === 'set') next = raw;
-    await handleUpdateUser(target, { tokenBalance: next });
-  };
-
-  const handleConfirmResetAll = async () => {
-    const amount = Number(resetAllAmount);
-    if (!Number.isFinite(amount) || amount < 0) {
-      setError('กรุณาระบุจำนวนโทเค็นที่ถูกต้อง');
-      return;
-    }
-    setResettingAll(true);
-    try {
-      const count = await resetAllUsersTokensAdmin(amount);
-      setUsers((prev) => prev.map((u) => ({ ...u, tokenBalance: amount })));
-      setShowResetAllModal(false);
-      flashNotice(`รีเซ็ตโทเค็นผู้ใช้ทั้งหมด ${count} บัญชี เป็น ${amount.toLocaleString()} แล้ว`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'รีเซ็ตโทเค็นทั้งหมดไม่สำเร็จ');
-    } finally {
-      setResettingAll(false);
-    }
-  };
-
-  // --- Settings Handlers ---
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingSettings(true);
@@ -388,69 +333,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
-  // --- Stats aggregation ---
-  const totalGenerations = logs.length;
-  const errorCount = logs.filter((l) => l.status === 'error').length;
-  const errorRatePct = totalGenerations > 0 ? ((errorCount / totalGenerations) * 100).toFixed(1) : '0.0';
-
-  const dailyByModel = (() => {
-    const map = new Map<string, { date: string; modelName: string; count: number; errors: number }>();
-    for (const item of logs) {
-      let d: Date | null = null;
-      if (item.createdAt instanceof Date) d = item.createdAt;
-      else if (item.createdAt && typeof item.createdAt === 'object' && 'toDate' in item.createdAt) {
-        d = (item.createdAt as { toDate: () => Date }).toDate();
-      }
-      const dateStr = d ? d.toISOString().slice(0, 10) : 'ไม่ระบุวันที่';
-      const key = `${dateStr}__${item.modelName}`;
-      const cur = map.get(key) || { date: dateStr, modelName: item.modelName, count: 0, errors: 0 };
-      cur.count += 1;
-      if (item.status === 'error') cur.errors += 1;
-      map.set(key, cur);
-    }
-    return Array.from(map.values()).slice(0, 30);
-  })();
-
-  const filteredUsers = users.filter((u) => {
-    if (!userSearch.trim()) return true;
-    const q = userSearch.trim().toLowerCase();
-    return u.email.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q);
-  });
-
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">ศูนย์จัดการผู้ดูแลระบบ</h1>
-          <p className="text-sm text-zinc-400 mt-1">
-            จัดการโมเดลเสียง คลังเสียง บัญชีผู้ใช้ โทเค็น สถิติการใช้งาน และประกาศระบบ
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-1 p-1 bg-[#101012] border border-white/[0.08] rounded-lg self-start">
-          {[
-            { id: 'models', label: 'รุ่น zgen', icon: <Cpu className="w-3.5 h-3.5" /> },
-            { id: 'voices', label: 'คลังเสียง', icon: <Mic className="w-3.5 h-3.5" /> },
-            { id: 'users', label: 'จัดการผู้ใช้', icon: <Users className="w-3.5 h-3.5" /> },
-            { id: 'stats', label: 'สถิติ & Log', icon: <BarChart3 className="w-3.5 h-3.5" /> },
-            { id: 'settings', label: 'ตั้งค่าระบบ', icon: <Settings className="w-3.5 h-3.5" /> },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id as AdminTab)}
-              className={`px-3 py-2 text-xs font-medium rounded-md flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                tab === item.id
-                  ? 'bg-brand-500 text-zinc-950 font-semibold'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <h1 className="sr-only">แอดมิน</h1>
+      <nav aria-label="หมวดแอดมิน" className="flex gap-6 overflow-x-auto border-b border-white/15 [scrollbar-width:none]">
+        {TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={tab === id ? 'page' : undefined}
+            onClick={() => {
+              setError('');
+              setTab(id);
+            }}
+            className={`py-3 text-lg sm:text-xl whitespace-nowrap cursor-pointer border-b-[3px] -mb-px ${
+              tab === id ? 'border-white text-white font-bold' : 'border-transparent text-zinc-400 hover:text-white'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
 
       {error && (
         <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3 text-sm text-red-200">
@@ -464,9 +367,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         </div>
       )}
 
-      {loadingData && (
-        <div className="text-xs text-zinc-400">กำลังโหลดข้อมูล...</div>
-      )}
 
       {/* TAB 1: MODELS */}
       {tab === 'models' && (
@@ -816,278 +716,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         </details>
       )}
 
-      {/* TAB 2: USERS */}
-      {tab === 'users' && (
-        <div className="space-y-5">
-          <div className="flex flex-col sm:flex-row gap-3 justify-between">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={userSearch}
-                onChange={(e) => setUserSearch(e.target.value)}
-                placeholder="ค้นหาผู้ใช้จากอีเมล..."
-                aria-label="ค้นหาผู้ใช้จากอีเมล"
-                className="w-full bg-[#101012] border border-white/[0.08] rounded-lg pl-10 pr-4 py-2 text-sm text-white placeholder:text-zinc-500"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowResetAllModal(true)}
-              className="px-4 py-2 text-xs font-semibold bg-red-500/15 text-red-200 hover:bg-red-500/25 border border-red-500/30 rounded-lg whitespace-nowrap cursor-pointer self-start sm:self-auto"
-            >
-              รีเซ็ตโทเค็นทุกคน
-            </button>
-          </div>
-
-          {showResetAllModal && (
-            <div className="bg-[#101012] border border-red-500/30 rounded-xl p-5 space-y-4">
-              <h3 className="text-sm font-semibold text-white">
-                ยืนยันการรีเซ็ตโทเค็นผู้ใช้ทั้งหมด ({users.length} บัญชี)
-              </h3>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <input
-                  type="number"
-                  min={0}
-                  value={resetAllAmount}
-                  onChange={(e) => setResetAllAmount(e.target.value)}
-                  className="bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white w-48"
-                />
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowResetAllModal(false)}
-                    className="px-4 py-2 text-xs bg-white/[0.06] text-zinc-300 rounded-lg cursor-pointer"
-                  >
-                    ยกเลิก
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleConfirmResetAll()}
-                    disabled={resettingAll}
-                    className="px-4 py-2 text-xs font-semibold bg-red-500 text-white hover:bg-red-400 rounded-lg cursor-pointer"
-                  >
-                    {resettingAll ? 'กำลังดำเนินการ...' : 'ยืนยันรีเซ็ตทุกคน'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-3">
-            {filteredUsers.map((u) => (
-              <div
-                key={u.uid}
-                className="bg-[#101012] border border-white/[0.08] rounded-xl p-4 space-y-3"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-medium text-white">
-                      {u.displayName}{' '}
-                      <span className="text-xs font-normal text-zinc-400">· {u.email}</span>
-                    </p>
-                    <p className="text-xs text-zinc-400 tabular-nums mt-0.5">
-                      สิทธิ์: {u.role} · โทเค็น: {u.tokenBalance.toLocaleString()} ·{' '}
-                      {u.unlimited ? 'ไม่จำกัด (∞)' : 'จำกัดโทเค็น'} ·{' '}
-                      {u.disabled ? 'ถูกปิดบัญชี' : 'ปกติ'}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={u.role}
-                      aria-label={`สิทธิ์ของ ${u.email}`}
-                      onChange={(e) =>
-                        void handleUpdateUser(u, { role: e.target.value as 'admin' | 'user' })
-                      }
-                      className="bg-[#000000] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white"
-                    >
-                      <option value="user">user</option>
-                      <option value="admin">admin</option>
-                    </select>
-
-                    <button
-                      type="button"
-                      onClick={() => void handleUpdateUser(u, { unlimited: !u.unlimited })}
-                      className="px-3 py-1.5 text-xs bg-white/[0.05] hover:bg-white/[0.1] rounded-lg text-zinc-200 whitespace-nowrap cursor-pointer"
-                    >
-                      {u.unlimited ? 'ปิด Unlimited' : 'ตั้งเป็น Unlimited'}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => void handleUpdateUser(u, { disabled: !u.disabled })}
-                      className={`px-3 py-1.5 text-xs rounded-lg whitespace-nowrap cursor-pointer ${
-                        u.disabled
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-red-500/15 text-red-300'
-                      }`}
-                    >
-                      {u.disabled ? 'เปิดบัญชี' : 'ปิดบัญชี'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Individual token adjustment */}
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.06]">
-                  <input
-                    type="number"
-                    min={0}
-                    placeholder="จำนวนโทเค็น"
-                    value={tokenAdjustMap[u.uid] || ''}
-                    onChange={(e) =>
-                      setTokenAdjustMap((prev) => ({ ...prev, [u.uid]: e.target.value }))
-                    }
-                    className="w-36 bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs font-mono text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleAdjustTokens(u, 'add')}
-                    className="px-2.5 py-1.5 text-xs bg-white/[0.06] hover:bg-white/[0.12] rounded-lg text-zinc-200 cursor-pointer"
-                  >
-                    + เพิ่ม
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleAdjustTokens(u, 'sub')}
-                    className="px-2.5 py-1.5 text-xs bg-white/[0.06] hover:bg-white/[0.12] rounded-lg text-zinc-200 cursor-pointer"
-                  >
-                    - ลด
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleAdjustTokens(u, 'set')}
-                    className="px-2.5 py-1.5 text-xs bg-white/[0.06] hover:bg-white/[0.12] rounded-lg text-zinc-200 cursor-pointer"
-                  >
-                    รีเซ็ตเป็นค่านี้
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: STATS & LOGS */}
-      {tab === 'stats' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-5">
-              <p className="text-xs text-zinc-400">การเจนล่าสุดทั้งหมด</p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-white mt-1">
-                {totalGenerations.toLocaleString()}
-              </p>
-            </div>
-            <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-5">
-              <p className="text-xs text-zinc-400">จำนวน Error</p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-red-400 mt-1">
-                {errorCount.toLocaleString()}
-              </p>
-            </div>
-            <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-5">
-              <p className="text-xs text-zinc-400">อัตรา Error</p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-brand-400 mt-1">
-                {errorRatePct}%
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-[#101012] border border-white/[0.08] rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-white/[0.08]">
-              <h2 className="text-sm font-semibold text-white">จำนวนการเจนต่อวัน แยกตามโมเดล</h2>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-white/[0.06] text-zinc-400">
-                    <th className="py-3 px-5 font-medium">วันที่</th>
-                    <th className="py-3 px-4 font-medium">โมเดล</th>
-                    <th className="py-3 px-4 font-medium text-right">จำนวนครั้ง</th>
-                    <th className="py-3 px-5 font-medium text-right">Error</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.06]">
-                  {dailyByModel.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="py-6 text-center text-zinc-500">
-                        ยังไม่มีข้อมูลสถิติ
-                      </td>
-                    </tr>
-                  ) : (
-                    dailyByModel.map((row, idx) => (
-                      <tr key={idx}>
-                        <td className="py-2.5 px-5 font-mono tabular-nums text-zinc-300">
-                          {row.date}
-                        </td>
-                        <td className="py-2.5 px-4 text-zinc-200">{row.modelName}</td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-nums text-white">
-                          {row.count}
-                        </td>
-                        <td className="py-2.5 px-5 text-right font-mono tabular-nums text-red-400">
-                          {row.errors}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="bg-[#101012] border border-white/[0.08] rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-white/[0.08]">
-              <h2 className="text-sm font-semibold text-white">Log การเจนเสียงล่าสุด</h2>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-white/[0.06] text-zinc-400">
-                    <th className="py-3 px-4 font-medium">เวลา</th>
-                    <th className="py-3 px-4 font-medium">ผู้ใช้</th>
-                    <th className="py-3 px-4 font-medium">โมเดล</th>
-                    <th className="py-3 px-4 font-medium text-right">ตัวอักษร</th>
-                    <th className="py-3 px-4 font-medium text-right">เวลาประมวลผล</th>
-                    <th className="py-3 px-4 font-medium">สถานะ</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.06]">
-                  {logs.slice(0, 40).map((item) => (
-                    <tr key={item.id}>
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-400 whitespace-nowrap">
-                        {formatThaiDate(item.createdAt)}
-                      </td>
-                      <td className="py-2.5 px-4 text-zinc-300 truncate max-w-[180px]">
-                        {item.userEmail || item.uid}
-                      </td>
-                      <td className="py-2.5 px-4 text-zinc-200">{item.modelName}</td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-zinc-300">
-                        {item.chars}
-                      </td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-zinc-400">
-                        {(item.durationMs / 1000).toFixed(1)}s
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <span
-                          className={
-                            item.status === 'success' ? 'text-emerald-400' : 'text-red-400'
-                          }
-                        >
-                          {item.status === 'success' ? 'สำเร็จ' : item.error || 'error'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
+      {tab === 'stats' && <AdminStats onError={setError} />}
+      {tab === 'site' && <AdminSite onNotice={flashNotice} onError={setError} />}
+      {tab === 'users' && <AdminUsers onNotice={flashNotice} onError={setError} />}
 
       {/* TAB: SHARED VOICE LIBRARY */}
       {tab === 'voices' && (
-        <SharedVoicesAdmin adminEmail={currentUser.email} onNotice={flashNotice} />
+        <AdminVoices onError={setError} />
       )}
 
       {/* TAB 4: SYSTEM SETTINGS */}

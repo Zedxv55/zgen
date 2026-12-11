@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
-import { createVoiceProfile } from '../services/firestoreService';
+import { saveMyVoice } from '../services/localStore';
 import type { VoiceProfile } from '../types/studio';
 import { prepareReferenceAudio } from '../utils/audioUtils';
 import { VoiceRecorder } from './VoiceRecorder';
@@ -41,16 +41,7 @@ export const ClonePanel: React.FC<ClonePanelProps> = ({ uid, isAdmin, onCreated 
     setError('');
     const label = name.trim() || 'เสียงของฉัน';
     try {
-      const profile = await createVoiceProfile({
-        uid,
-        name: label,
-        referenceText: '',
-        audioBlob: audio.blob,
-        durationSec: audio.sec,
-        mimeType: audio.mime,
-      });
-      // ใช้เสียงในหน่วยความจำก่อน ไม่ต้องโหลดกลับมาใหม่
-      onCreated({ ...profile, audioUrl: audio.dataUrl });
+      onCreated(await saveMyVoice({ uid, name: label, dataUrl: audio.dataUrl, durationSec: audio.sec, mimeType: audio.mime }));
     } catch {
       setError('บันทึกไม่สำเร็จ แต่ใช้เสียงนี้ได้จนกว่าจะปิดหน้าเว็บ');
       onCreated({
@@ -77,7 +68,7 @@ export const ClonePanel: React.FC<ClonePanelProps> = ({ uid, isAdmin, onCreated 
     <div className="grid md:grid-cols-2 gap-5 rounded-xl border border-white/10 bg-white/[0.02] p-4 sm:p-5">
       <div className="space-y-2">
         <h3 className="text-[15px] font-semibold text-white">สร้างเสียงของคุณเอง</h3>
-        <p className="text-sm text-zinc-400">กดอัด แล้วอ่านข้อความนี้ให้ชัด 10–60 วินาที ใช้ได้เฉพาะบัญชีของคุณ</p>
+        <p className="text-sm text-zinc-400">กดอัด แล้วอ่านข้อความนี้ให้ชัด 10–60 วินาที เสียงจะเก็บไว้ในเครื่องนี้เท่านั้น</p>
         <p className="text-[15px] leading-relaxed text-zinc-100 bg-[#000000] rounded-lg p-4">{SCRIPT}</p>
       </div>
       <div className="space-y-3">

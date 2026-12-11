@@ -4,6 +4,7 @@ import { CoverTimeline } from '../components/CoverTimeline';
 import { Logo } from '../components/Logo';
 import { ALL_VOICE_COUNT } from '../data/voices';
 import { moreThan, type SiteStats } from '../services/siteStats';
+import { useSite } from '../site/SiteContext';
 import { usePreview } from '../utils/usePreview';
 import { voiceColor } from '../utils/voiceColor';
 
@@ -76,6 +77,7 @@ const Usage: React.FC<{ stats: SiteStats }> = ({ stats }) => {
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, announcement, stats }) => {
   const preview = usePreview();
+  const { cover } = useSite();
 
   return (
     <div className="min-h-screen bg-black text-white overflow-x-clip">
@@ -99,11 +101,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, a
       <main>
         <section className="px-5 sm:px-10 pt-8 sm:pt-10">
           <h1 className="font-bold text-[clamp(58px,10.4vw,168px)] leading-[1.42] sm:leading-[1.16] -mt-4 sm:mt-0 [text-wrap:balance]">
-            พิมพ์มา เดี๋ยวพูดให้
+            {cover.headline}
           </h1>
           <div className="mt-5 sm:mt-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <p className="text-lg sm:text-xl text-zinc-300 leading-relaxed max-w-[44em] [text-wrap:balance]">
-              เปลี่ยนข้อความเป็นเสียงพูดในไม่กี่วินาที เลือกได้ {ALL_VOICE_COUNT} เสียง ลองกดฟังข้างล่างได้เลย ไม่ต้องสมัคร
+              {cover.sub.replace('{จำนวนเสียง}', String(ALL_VOICE_COUNT))}
             </p>
             <div className="shrink-0">
               <button
@@ -113,7 +115,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, a
                 className="w-full sm:w-auto h-16 px-8 rounded-2xl bg-white hover:bg-zinc-200 text-black text-lg font-semibold flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60 transition-colors"
               >
                 {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <GoogleIcon />}
-                {loading ? 'กำลังเข้าสู่ระบบ' : 'เริ่มใช้ด้วย Google'}
+                {loading ? 'กำลังเข้าสู่ระบบ' : cover.cta}
               </button>
               {error && (
                 <p role="alert" className="mt-3 max-w-sm text-[15px] text-red-300">
@@ -124,14 +126,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, a
           </div>
         </section>
 
-        <section className="px-5 sm:px-10 pt-12 sm:pt-14" aria-label="ฟังตัวอย่างเสียง">
-          <CoverTimeline />
-        </section>
+        {cover.showTimeline && (
+          <section className="px-5 sm:px-10 pt-12 sm:pt-14" aria-label="ฟังตัวอย่างเสียง">
+            <CoverTimeline />
+          </section>
+        )}
 
-        {stats && stats.users > 0 && <Usage stats={stats} />}
+        {cover.showUsage && stats && stats.users > 0 && <Usage stats={stats} />}
 
+        {cover.showJobs && (
         <section className="pt-20 sm:pt-28">
-          <h2 className="px-5 sm:px-10 text-xl sm:text-2xl text-zinc-300 pb-5">มีเสียงสำหรับงานแบบไหนบ้าง</h2>
+          <h2 className="px-5 sm:px-10 text-xl sm:text-2xl text-zinc-300 pb-5">{cover.jobsTitle}</h2>
           <ul className="border-t border-white/15">
             {JOBS.map((j) => {
               const state = preview.stateOf(j.id);
@@ -166,9 +171,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, a
             })}
           </ul>
         </section>
+        )}
 
+        {cover.showClosing && (
         <section className="m-5 sm:m-10 mt-20 sm:mt-28 rounded-[28px] bg-white text-black px-6 sm:px-14 py-14 sm:py-20 flex flex-col lg:flex-row lg:items-end justify-between gap-10">
-          <p className="text-[clamp(40px,6.4vw,96px)] font-bold leading-[1.2] [text-wrap:balance]">ประโยคแรกของคุณ อยากให้ใครพูด</p>
+          <p className="text-[clamp(40px,6.4vw,96px)] font-bold leading-[1.2] [text-wrap:balance]">{cover.closing}</p>
           <button
             type="button"
             onClick={onLogin}
@@ -176,9 +183,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, a
             className="shrink-0 h-16 px-8 rounded-2xl bg-black hover:bg-zinc-800 text-white text-lg font-semibold flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
           >
             <GoogleIcon />
-            เริ่มใช้ด้วย Google
+            {cover.cta}
           </button>
         </section>
+        )}
       </main>
 
       <footer className="px-5 sm:px-10 pb-10 flex items-center gap-3 text-sm text-zinc-400">

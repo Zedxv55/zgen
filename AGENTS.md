@@ -14,7 +14,7 @@
 - การ Retry อัตโนมัติ: ถ้า OpenRouter ตอบ HTTP `5xx` หรือขนาดไฟล์เสียง `< 5KB` (`5120` bytes) ให้รอ 3 วินาที แล้วลองใหม่สูงสุด 4 ครั้ง (`src/utils/studioLogic.ts`, `functions/src/openrouter.ts`, `server.ts`)
 
 ## 2.1 คลังเสียงและการโคลนเสียง
-- **คลังเสียงกลาง** (`sharedVoices`): แอดมินเพิ่มที่หน้าแอดมิน → คลังเสียง (`src/components/SharedVoicesAdmin.tsx`) ผู้ใช้เลือกใช้ได้แต่แก้ไม่ได้ หน้าเว็บไม่มีปุ่มดาวน์โหลดไฟล์ต้นแบบ (ไฟล์ยังอ่านได้ผ่าน Storage สำหรับผู้ใช้ที่ล็อกอิน เพราะต้องส่งเป็น reference)
+- **คลังเสียงกลาง** (`sharedVoices`): แอดมินลากไฟล์มาวางที่แอดมิน → คลังเสียง (`src/pages/admin/AdminVoices.tsx`) ผู้ใช้เลือกใช้ได้แต่แก้ไม่ได้
 - **โคลนเสียงตัวเอง**: ผู้ใช้ทั่วไปอัดจากไมค์ได้อย่างเดียว (อัปโหลดไฟล์ได้เฉพาะแอดมิน) และ `voiceProfiles` อ่าน/ใช้ได้เฉพาะเจ้าของบัญชี
 
 ## 2.15 รุ่น zgen (ผู้ใช้ไม่เห็นโมเดลจริง)
@@ -24,6 +24,14 @@
 - `zgen free` ใช้ Edge TTS (`server/freeTts.ts`) ซึ่งไม่ใช่ API ทางการของ Microsoft ข้อความผู้ใช้ต้องผ่าน `prepareFreeText` ก่อนเสมอ (กันแทรก SSML)
 - รายการเสียงสร้างจาก `scripts/build-free-voices.mjs` ได้ `src/data/freeVoices.json` (หน้าเว็บ) และ `server/freeVoices.json` (ชื่อเสียงจริง ฝั่งเซิร์ฟเวอร์เท่านั้น)
 - Cloud Functions (`functions/`) ยังไม่รองรับรุ่น zgen
+
+## 2.16 ข้อมูลเก็บที่ไหน
+- **โปรเจกต์นี้ไม่มี Firebase Storage** (bucket ตอบ 404) ห้ามเขียนโค้ดที่อัปโหลดไฟล์เข้า Storage
+- เสียงที่ผู้ใช้สร้าง และเสียงที่ผู้ใช้อัดไว้โคลน: อยู่ใน IndexedDB ของเบราว์เซอร์ผู้ใช้ (`src/services/localStore.ts`) เสียงที่สร้างหมดอายุตาม `site.history.keepMinutes` (ค่าเริ่มต้น 60) Firestore เก็บแค่ข้อความ
+- คลังเสียงแอดมิน: Firestore `sharedVoices` + `voiceAudio` (base64 หั่นชิ้น) ดู `src/services/voiceLibrary.ts`
+- เนื้อหาหน้าเว็บที่แอดมินแก้ได้: Firestore `site/content` (JSON ก้อนเดียว) ดู `src/site/content.ts` เพิ่มช่องใหม่ที่ `DEFAULT_SITE` แล้ว `mergeSite` จัดการให้เอง
+- สถิติและอันดับ: เบราว์เซอร์แอดมินอ่าน `generations` แล้วจำผลไว้ในเครื่อง (`src/services/usage.ts`) มุมมองโพสต์ต้องผ่าน `maskEmail` เสมอ
+- ที่อยู่หน้าเว็บห้ามใช้ `/api` (บน Vercel เป็นของเซิร์ฟเวอร์) หน้า API อยู่ที่ `/developers`
 
 ## 2.2 Rate limit
 - ต่อผู้ใช้ `RATE_LIMIT_PER_MIN` (10) และรวมทั้งเว็บ `GLOBAL_RATE_LIMIT_PER_MIN` (10) ต่อนาที (`src/utils/studioLogic.ts`, `server.ts`, `functions/src/rateLimit.ts`)
@@ -36,7 +44,7 @@
 
 ## 4. คำสั่งตรวจสอบก่อน Commit / Deploy
 ```bash
-npx --yes tsx --test src/utils/studioLogic.test.ts server/versions.test.ts
+npx --yes tsx --test src/utils/*.test.ts server/*.test.ts
 npm run lint
 npm run lint:rules
 npm run build

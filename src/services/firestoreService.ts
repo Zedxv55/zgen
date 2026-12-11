@@ -14,9 +14,8 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { parseStats } from './siteStats';
-import { db, handleFirestoreError, OperationType, storage } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type {
   ApiKeyRecord,
   GenerationRecord,
@@ -181,74 +180,6 @@ export async function deleteModel(modelId: string): Promise<void> {
   }
 }
 
-export async function fetchVoiceProfiles(uid: string): Promise<VoiceProfile[]> {
-  const path = 'voiceProfiles';
-  try {
-    const q = query(
-      collection(db, 'voiceProfiles'),
-      where('uid', '==', uid),
-      orderBy('createdAt', 'desc'),
-      limit(30)
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as VoiceProfile);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
-}
-
-export async function createVoiceProfile(params: {
-  uid: string;
-  name: string;
-  referenceText: string;
-  audioBlob: Blob;
-  durationSec: number;
-  mimeType: string;
-}): Promise<VoiceProfile> {
-  const id = generateSafeId('vp');
-  const ext = params.mimeType.includes('mpeg') ? 'mp3' : 'wav';
-  const storagePath = `voiceProfiles/${params.uid}/${id}.${ext}`;
-  const storageRef = ref(storage, storagePath);
-
-  await uploadBytes(storageRef, params.audioBlob, { contentType: params.mimeType });
-  const audioUrl = await getDownloadURL(storageRef);
-
-  const payload = {
-    id,
-    uid: params.uid,
-    name: params.name.trim(),
-    referenceText: params.referenceText.trim(),
-    storagePath,
-    audioUrl,
-    durationSec: Number(params.durationSec.toFixed(1)),
-    mimeType: params.mimeType,
-    consentConfirmed: true,
-    createdAt: serverTimestamp(),
-  };
-
-  try {
-    await setDoc(doc(db, 'voiceProfiles', id), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `voiceProfiles/${id}`);
-  }
-
-  return {
-    ...payload,
-    createdAt: new Date(),
-  };
-}
-
-export async function deleteVoiceProfile(id: string, storagePath: string): Promise<void> {
-  try {
-    if (storagePath) {
-      await deleteObject(ref(storage, storagePath)).catch(() => {});
-    }
-    await deleteDoc(doc(db, 'voiceProfiles', id));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `voiceProfiles/${id}`);
-  }
-}
-
 export async function saveGenerationRecord(params: {
   id: string;
   uid: string;
@@ -262,25 +193,9 @@ export async function saveGenerationRecord(params: {
   cost: number;
   status: 'success' | 'error';
   durationMs: number;
-  audioBlob?: Blob;
   error?: string;
 }): Promise<GenerationRecord> {
-  let storagePath = '';
-  let audioUrl = '';
-
-  if (params.status === 'success' && params.audioBlob) {
-    const isWav = params.audioBlob.type.includes('wav');
-    storagePath = `generations/${params.uid}/${params.id}.${isWav ? 'wav' : 'mp3'}`;
-    try {
-      const storageRef = ref(storage, storagePath);
-      await uploadBytes(storageRef, params.audioBlob, { contentType: isWav ? 'audio/wav' : 'audio/mpeg' });
-      audioUrl = await getDownloadURL(storageRef);
-    } catch {
-      // Fallback if Storage CORS or bucket permissions are restricted in preview
-      storagePath = '';
-    }
-  }
-
+  // เสียงไม่ขึ้นเซิร์ฟเวอร์ เก็บในเครื่องผู้ใช้ (services/localStore.ts) ที่นี่เก็บแค่ข้อความ
   const record: Record<string, unknown> = {
     id: params.id,
     uid: params.uid,
@@ -294,11 +209,10 @@ export async function saveGenerationRecord(params: {
     cost: params.cost,
     status: params.status,
     durationMs: params.durationMs,
-    storagePath,
+    storagePath: '',
     createdAt: serverTimestamp(),
   };
 
-  if (audioUrl) record.audioUrl = audioUrl;
   if (params.error) record.error = params.error.slice(0, 1000);
 
   try {
@@ -329,11 +243,8 @@ export async function fetchUserGenerations(uid: string): Promise<GenerationRecor
   }
 }
 
-export async function deleteGenerationRecord(id: string, storagePath: string): Promise<void> {
+export async function deleteGenerationRecord(id: string): Promise<void> {
   try {
-    if (storagePath) {
-      await deleteObject(ref(storage, storagePath)).catch(() => {});
-    }
     await deleteDoc(doc(db, 'generations', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `generations/${id}`);
@@ -422,60 +333,6 @@ export async function deleteUserApiKey(id: string): Promise<void> {
 }
 
 // --- Admin Queries ---
-export async function fetchAllUsersAdmin(): Promise<UserProfile[]> {
-  const path = 'users';
-  try {
-    const snap = await getDocs(query(collection(db, 'users'), limit(200)));
-    return snap.docs.map((d) => d.data() as UserProfile);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
-}
-
-export async function updateUserAdminFields(
-  uid: string,
-  patch: Partial<Pick<UserProfile, 'role' | 'disabled' | 'unlimited' | 'tokenBalance'>>
-): Promise<void> {
-  const path = `users/${uid}`;
-  try {
-    await updateDoc(doc(db, 'users', uid), {
-      ...patch,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function resetAllUsersTokensAdmin(newBalance: number): Promise<number> {
-  const path = 'users';
-  try {
-    const snap = await getDocs(query(collection(db, 'users'), limit(500)));
-    const batch = writeBatch(db);
-    snap.docs.forEach((d) => {
-      batch.update(d.ref, {
-        tokenBalance: newBalance,
-        updatedAt: serverTimestamp(),
-      });
-    });
-    await batch.commit();
-    return snap.size;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function fetchRecentGenerationsAdmin(): Promise<GenerationRecord[]> {
-  const path = 'generations';
-  try {
-    const q = query(collection(db, 'generations'), orderBy('createdAt', 'desc'), limit(200));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as GenerationRecord);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
-}
-
 export function formatThaiDate(value: unknown): string {
   if (!value) return '-';
   let date: Date | null = null;
@@ -498,110 +355,4 @@ export function formatThaiDate(value: unknown): string {
 
 export type { UserRole };
 
-// ---------------------------------------------------------------------------
-// คลังเสียงกลาง (sharedVoices): แอดมินเพิ่ม ผู้ใช้ทุกคนเลือกใช้ได้
-// ---------------------------------------------------------------------------
 
-export async function fetchSharedVoices(includeDisabled = false): Promise<SharedVoice[]> {
-  const path = 'sharedVoices';
-  try {
-    const q = includeDisabled
-      ? query(collection(db, 'sharedVoices'))
-      : query(collection(db, 'sharedVoices'), where('enabled', '==', true));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => d.data() as SharedVoice)
-      .sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0));
-  } catch (error) {
-    // ถ้ายังไม่ได้อัปเดต firestore.rules ใน Firebase ผู้ใช้ทั่วไปจะอ่านคลังไม่ได้:
-    // แค่ไม่แสดงเสียงที่แอดมินเพิ่ม (เสียงเริ่มต้นยังใช้ได้) ไม่ต้องขึ้น error ในคอนโซล
-    if (!includeDisabled && String((error as { code?: string })?.code || error).includes('permission')) {
-      return [];
-    }
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
-}
-
-export async function createSharedVoice(params: {
-  name: string;
-  description: string;
-  referenceText: string;
-  audioBlob: Blob;
-  durationSec: number;
-  mimeType: string;
-  order: number;
-  adminEmail: string;
-}): Promise<SharedVoice> {
-  const id = generateSafeId('sv');
-  const ext = params.mimeType.includes('mpeg') ? 'mp3' : 'wav';
-  const storagePath = `sharedVoices/${id}.${ext}`;
-  const storageRef = ref(storage, storagePath);
-
-  await uploadBytes(storageRef, params.audioBlob, { contentType: params.mimeType });
-  const audioUrl = await getDownloadURL(storageRef);
-
-  const payload = {
-    id,
-    name: params.name.trim(),
-    description: params.description.trim(),
-    referenceText: params.referenceText.trim(),
-    storagePath,
-    audioUrl,
-    durationSec: Number(params.durationSec.toFixed(1)),
-    mimeType: params.mimeType,
-    enabled: true,
-    order: params.order,
-    createdBy: params.adminEmail,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-
-  try {
-    await setDoc(doc(db, 'sharedVoices', id), payload);
-  } catch (error) {
-    await deleteObject(storageRef).catch(() => {});
-    handleFirestoreError(error, OperationType.CREATE, `sharedVoices/${id}`);
-  }
-
-  return { ...payload, createdAt: new Date(), updatedAt: new Date() };
-}
-
-export async function updateSharedVoice(
-  id: string,
-  patch: Partial<Pick<SharedVoice, 'name' | 'description' | 'referenceText' | 'enabled' | 'order'>>
-): Promise<void> {
-  try {
-    await updateDoc(doc(db, 'sharedVoices', id), { ...patch, updatedAt: serverTimestamp() });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `sharedVoices/${id}`);
-  }
-}
-
-/** อัปโหลดเสียงตัวอย่าง (โคลนจากต้นแบบ) แล้วผูกกับเสียงในคลัง */
-export async function attachSharedVoicePreview(id: string, previewBlob: Blob): Promise<string> {
-  const isWav = previewBlob.type.includes('wav');
-  const previewPath = `sharedVoices/${id}-preview.${isWav ? 'wav' : 'mp3'}`;
-  const storageRef = ref(storage, previewPath);
-  await uploadBytes(storageRef, previewBlob, { contentType: isWav ? 'audio/wav' : 'audio/mpeg' });
-  const previewUrl = await getDownloadURL(storageRef);
-  try {
-    await updateDoc(doc(db, 'sharedVoices', id), { previewUrl, previewPath, updatedAt: serverTimestamp() });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `sharedVoices/${id}`);
-  }
-  return previewUrl;
-}
-
-export async function deleteSharedVoice(id: string, storagePath: string, previewPath?: string): Promise<void> {
-  try {
-    await deleteDoc(doc(db, 'sharedVoices', id));
-    if (storagePath) {
-      await deleteObject(ref(storage, storagePath)).catch(() => {});
-    }
-    if (previewPath) {
-      await deleteObject(ref(storage, previewPath)).catch(() => {});
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `sharedVoices/${id}`);
-  }
-}

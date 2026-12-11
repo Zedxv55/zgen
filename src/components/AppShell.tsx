@@ -1,6 +1,7 @@
 import React from 'react';
 import { Coins, History, KeyRound, LogOut, Mic2, ShieldCheck } from 'lucide-react';
 import type { AppPage, UserProfile } from '../types/studio';
+import { useSite } from '../site/SiteContext';
 import { isAdminEmail } from '../utils/studioLogic';
 import { Logo } from './Logo';
 
@@ -14,11 +15,12 @@ interface AppShellProps {
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ user, activePage, onNavigate, onSignOut, announcement, children }) => {
+  const { menu } = useSite();
   const items: Array<{ id: AppPage; label: string; Icon: typeof Mic2 }> = [
     { id: 'studio', label: 'สตูดิโอ', Icon: Mic2 },
-    { id: 'history', label: 'ประวัติ', Icon: History },
-    { id: 'tokens', label: 'โทเค็น', Icon: Coins },
-    { id: 'api', label: 'API', Icon: KeyRound },
+    ...(menu.history ? [{ id: 'history' as AppPage, label: 'ประวัติ', Icon: History }] : []),
+    ...(menu.plans ? [{ id: 'tokens' as AppPage, label: 'แพ็กเกจ', Icon: Coins }] : []),
+    ...(menu.api ? [{ id: 'api' as AppPage, label: 'API', Icon: KeyRound }] : []),
     ...(isAdminEmail(user.email) ? [{ id: 'admin' as AppPage, label: 'แอดมิน', Icon: ShieldCheck }] : []),
   ];
 
@@ -86,7 +88,7 @@ export const AppShell: React.FC<AppShellProps> = ({ user, activePage, onNavigate
 
       <main className="flex-1 min-w-0 pb-24 lg:pb-0">
         {announcement?.trim() && <p className="bg-white text-black text-sm px-5 sm:px-8 py-2.5">{announcement}</p>}
-        <div className="max-w-5xl mx-auto px-4 sm:px-8 py-2 sm:py-8">{children}</div>
+        <div className={`${activePage === 'admin' ? 'max-w-[1400px]' : 'max-w-5xl'} mx-auto px-4 sm:px-8 py-2 sm:py-8`}>{children}</div>
       </main>
 
       <nav

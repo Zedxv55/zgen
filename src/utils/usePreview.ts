@@ -1,3 +1,4 @@
+import { resolveAudio } from '../services/voiceLibrary';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** เล่นเสียงตัวอย่างทีละเสียง กดเสียงใหม่แล้วเสียงเก่าหยุดเอง */
@@ -20,7 +21,7 @@ export function usePreview() {
       stop();
       setFailedId('');
       if (same || !url) return;
-      const el = new Audio(url);
+      const el = new Audio();
       audio.current = el;
       setCurrent({ id, state: 'loading' });
       const mine = () => audio.current === el;
@@ -31,7 +32,13 @@ export function usePreview() {
         stop();
         setFailedId(id);
       };
-      el.play().catch(() => {});
+      resolveAudio(url)
+        .then((src) => {
+          if (!mine()) return;
+          el.src = src;
+          return el.play();
+        })
+        .catch((err) => err?.name !== 'AbortError' && el.onerror?.('error'));
     },
     [current, stop]
   );

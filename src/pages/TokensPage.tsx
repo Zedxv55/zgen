@@ -1,97 +1,54 @@
 import React from 'react';
-import type { TTSModel, UserProfile } from '../types/studio';
+import { Check } from 'lucide-react';
+import { useSite } from '../site/SiteContext';
+import type { UserProfile } from '../types/studio';
+import { isAdminEmail } from '../utils/studioLogic';
 
-interface TokensPageProps {
-  user: UserProfile;
-  models: TTSModel[];
-}
+/** โทเค็นที่เหลือ กับแพ็กเกจสมาชิก (ยังไม่เปิดขาย แอดมินแก้ราคาและสิทธิ์ได้ที่แอดมิน → หน้าเว็บ) */
+export const TokensPage: React.FC<{ user: UserProfile }> = ({ user }) => {
+  const { plans } = useSite();
+  const show = plans.show || isAdminEmail(user.email);
 
-export const TokensPage: React.FC<TokensPageProps> = ({ user, models }) => {
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-white">โทเค็นการใช้งาน</h1>
-        <p className="text-sm text-zinc-400 mt-1">
-          ตรวจสอบสิทธิ์และอัตราการใช้โทเค็นของแต่ละรุ่น
-        </p>
-      </div>
+    <div className="space-y-14">
+      <section className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+        <h1 className="text-xl text-zinc-300 w-full">โทเค็นของคุณ</h1>
+        <p className="text-6xl sm:text-8xl font-bold tabular-nums leading-tight">{user.unlimited ? 'ไม่จำกัด' : user.tokenBalance.toLocaleString()}</p>
+        <p className="text-lg text-zinc-400">{user.unlimited ? 'ตอนนี้ใช้ได้ฟรีทุกอย่าง' : 'โทเค็น'}</p>
+      </section>
 
-      {/* Main Balance Focal Panel */}
-      <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-8 sm:p-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-zinc-400">ยอดโทเค็นคงเหลือของคุณ</p>
-          {user.unlimited ? (
-            <div className="flex items-baseline gap-4">
-              <span className="text-6xl sm:text-7xl font-bold text-brand-400 leading-none select-none">
-                ∞
-              </span>
-              <span className="text-xl sm:text-2xl font-semibold text-white">
-                ใช้งานได้ไม่จำกัด
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-baseline gap-3">
-              <span className="text-4xl sm:text-5xl font-bold font-mono tabular-nums text-brand-400">
-                {user.tokenBalance.toLocaleString()}
-              </span>
-              <span className="text-base text-zinc-300">โทเค็น</span>
-            </div>
-          )}
-          <p className="text-xs text-zinc-400 pt-1">
-            {user.unlimited
-              ? 'บัญชีของคุณเปิดโหมดใช้งานไม่จำกัด ระบบจะไม่หักโทเค็นเมื่อสร้างเสียงทั้งผ่านหน้าเว็บและ API'
-              : 'ระบบจะคำนวณและหักโทเค็นอัตโนมัติตามจำนวนตัวอักษร × อัตราต่อตัวอักษรของโมเดล'}
+      {show && plans.items.length > 0 && (
+        <section>
+          <h2 className="text-3xl sm:text-5xl font-bold leading-[1.3] [text-wrap:balance]">{plans.title}</h2>
+          <p className="text-lg text-zinc-400 mt-2">
+            {plans.sub}
+            {!plans.show && ' (ตอนนี้แอดมินเห็นคนเดียว)'}
           </p>
-        </div>
-
-        <div className="bg-[#000000] border border-white/[0.06] rounded-lg px-5 py-4 space-y-1 shrink-0">
-          <p className="text-xs text-zinc-400">ยอดโทเค็นสะสมในบัญชี</p>
-          <p className="text-lg font-mono tabular-nums font-semibold text-zinc-100">
-            {user.tokenBalance.toLocaleString()} โทเค็น
-          </p>
-          <p className="text-[11px] text-zinc-500">
-            สถานะ: {user.unlimited ? 'ไม่จำกัด (Unlimited)' : 'จำกัดตามยอดคงเหลือ'}
-          </p>
-        </div>
-      </div>
-
-      {/* Model Pricing Table */}
-      <div className="bg-[#101012] border border-white/[0.08] rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-white/[0.08]">
-          <h2 className="text-sm font-semibold text-white">อัตราโทเค็นแยกตามรุ่น</h2>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-white/[0.06] text-xs text-zinc-400">
-                <th className="py-3 px-5 font-medium">รุ่น</th>
-                <th className="py-3 px-4 font-medium">โคลนเสียง</th>
-                <th className="py-3 px-4 font-medium text-right">จำกัดต่อครั้ง</th>
-                <th className="py-3 px-5 font-medium text-right">โทเค็น / ตัวอักษร</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/[0.06]">
-              {models.map((m) => (
-                <tr key={m.id} className="hover:bg-white/[0.02]">
-                  <td className="py-3 px-5">
-                    <p className="font-medium text-zinc-100">{m.displayName}</p>
-                  </td>
-                  <td className="py-3 px-4 text-xs text-zinc-300">
-                    {m.supportsCloning ? 'รองรับ' : 'ไม่รองรับ'}
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-zinc-300">
-                    {m.maxChars.toLocaleString()} ตัวอักษร
-                  </td>
-                  <td className="py-3 px-5 text-right font-mono tabular-nums text-xs text-brand-300">
-                    {m.costPerChar === 0 ? 'ฟรี (0)' : m.costPerChar}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+          <div className="mt-8 grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(250px,1fr))] items-stretch">
+            {plans.items.map((p) => (
+              <article key={p.name} className={`rounded-[28px] p-7 flex flex-col ${p.highlight ? 'bg-white text-black' : 'bg-[#131315]'}`}>
+                <h3 className="text-2xl font-bold">{p.name}</h3>
+                <p className="mt-3 flex items-baseline gap-2">
+                  <span className="text-7xl font-bold tabular-nums leading-none">{p.price.toLocaleString()}</span>
+                  <span className={p.highlight ? 'text-zinc-600' : 'text-zinc-400'}>บาท / เดือน</span>
+                </p>
+                <ul className="mt-7 mb-8 space-y-3 text-[17px] flex-1">
+                  {p.perks.filter(Boolean).map((perk) => (
+                    <li key={perk} className="flex gap-3">
+                      <Check className="w-5 h-5 mt-1 shrink-0" aria-hidden="true" />
+                      {perk}
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" disabled className={`h-14 rounded-2xl text-lg font-bold cursor-not-allowed ${p.highlight ? 'bg-black/10 text-zinc-600' : 'bg-white/10 text-zinc-300'}`}>
+                  {plans.button}
+                </button>
+              </article>
+            ))}
+          </div>
+          {plans.note && <p className="mt-5 text-[15px] text-zinc-400">{plans.note}</p>}
+        </section>
+      )}
     </div>
   );
 };

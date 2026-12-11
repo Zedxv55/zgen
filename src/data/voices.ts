@@ -61,11 +61,13 @@ const BUILTIN: VoiceItem[] = BUILTIN_VOICES.map((v) => ({
   badge: v.badge,
 }));
 
+export const BUILTIN_IDS = BUILTIN.map(({ id, name }) => ({ id, name }));
+export const FREE_IDS = FREE.map((v) => ({ id: v.id, name: v.id.startsWith('w-') ? `${v.name} (${v.langName})` : v.name }));
 export const ALL_VOICE_COUNT = BUILTIN.length + FREE.length;
 
 export const modelPool = (m: TTSModel): VoicePool => (usesFreePool(m) ? 'free' : 'studio');
 
-export function buildVoices(models: TTSModel[], shared: SharedVoice[], mine: VoiceProfile[]): VoiceItem[] {
+export function buildVoices(models: TTSModel[], shared: SharedVoice[], mine: VoiceProfile[], hidden: string[] = []): VoiceItem[] {
   const pools = new Set(models.map(modelPool));
   const studio: VoiceItem[] = [
     ...BUILTIN,
@@ -100,5 +102,6 @@ export function buildVoices(models: TTSModel[], shared: SharedVoice[], mine: Voi
       })
     ),
   ];
-  return [...(pools.has('studio') ? studio : []), ...(pools.has('free') ? FREE : [])];
+  const all = [...(pools.has('studio') ? studio : []), ...(pools.has('free') ? FREE : [])];
+  return hidden.length ? all.filter((v) => !hidden.includes(v.id)) : all;
 }

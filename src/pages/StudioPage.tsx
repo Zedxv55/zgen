@@ -6,17 +6,15 @@ import { type BrowserTab, VoiceBrowser } from '../components/VoiceBrowser';
 import { VoiceStage } from '../components/VoiceStage';
 import { WavePlayer } from '../components/WavePlayer';
 import { buildVoices, modelPool, type VoiceItem, type VoicePool } from '../data/voices';
-import {
-  deleteVoiceProfile,
-  fetchSharedVoices,
-  fetchUserGenerations,
-  fetchVoiceProfiles,
-  saveGenerationRecord,
-} from '../services/firestoreService';
+import { fetchUserGenerations, saveGenerationRecord } from '../services/firestoreService';
+import { deleteMyVoice, liveClips, myVoices, putClip } from '../services/localStore';
+import { listVoices, resolveAudio } from '../services/voiceLibrary';
+import { useSite } from '../site/SiteContext';
 import { RateLimitError, requestSpeechGeneration } from '../services/ttsClient';
-import type { GenerationRecord, SharedVoice, TTSModel, UserProfile, VoiceProfile } from '../types/studio';
+import type { SharedVoice, TTSModel, UserProfile, VoiceProfile } from '../types/studio';
 import { audioExtension, blobToDataUrl } from '../utils/audioUtils';
 import { canAffordGeneration, countChars, EMOTION_TAGS, isAdminEmail, publicModelName } from '../utils/studioLogic';
+import { useNow } from '../utils/useNow';
 import { usePreview } from '../utils/usePreview';
 import { voiceColor } from '../utils/voiceColor';
 
@@ -45,11 +43,6 @@ interface Clip {
   when: Date;
 }
 
-function toDate(v: unknown): Date {
-  const d = (v as { toDate?: () => Date } | null)?.toDate?.();
-  return d || new Date();
-}
-
 function whenLabel(d: Date): string {
   const min = (Date.now() - d.getTime()) / 60000;
   if (min < 2) return 'เมื่อกี้';
@@ -60,20 +53,7 @@ function whenLabel(d: Date): string {
 }
 
 const KEEP_RESULTS = 8;
-const FIRST_VOICE: Record<VoicePool, string> = { studio: 'builtin-liam', free: 'th-01' };
-const SHELF: Record<VoicePool, string[]> = {
-  studio: ['builtin-liam', 'builtin-atlas', 'builtin-saga', 'builtin-sabrina', 'builtin-bram'],
-  free: ['th-01', 'th-06', 'th-04', 'th-05', 'th-03'],
-};
-const EXAMPLES: Array<[string, string]> = [
-  ['เปิดคลิปสั้น', 'รู้ไหมว่ามีสิ่งหนึ่งที่คุณทำทุกวัน แต่ไม่เคยสังเกตเลย วันนี้จะเล่าให้ฟังภายในหนึ่งนาที'],
-  [
-    'เล่าเรื่องลึกลับ',
-    'คืนนั้นฝนตกหนัก ไฟทั้งหมู่บ้านดับลงพร้อมกัน แล้วเสียงเคาะประตูก็ดังขึ้น ทั้งที่บ้านหลังนั้นไม่มีใครอยู่มาสิบปีแล้ว',
-  ],
-  ['โฆษณาร้านค้า', 'กาแฟดีๆ ไม่ต้องรอวันหยุด แวะมาชิมแก้วแรกของวันได้ที่ร้านเรา เปิดตั้งแต่เจ็ดโมงเช้า'],
-];
-
+export const draftKey = (uid: string) => `zgen:draft:${uid}`;
 const prefsKey = (uid: string) => `zgen:prefs:${uid}`;
 function loadPrefs(uid: string): Prefs {
   try {
@@ -128,14 +108,16 @@ const Slider: React.FC<SliderProps> = (p) => (
 );
 
 export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerated }) => {
+  const site = useSite();
+  const now = useNow(30_000);
   const [prefs] = useState(() => loadPrefs(user.uid));
   const [modelId, setModelId] = useState(prefs.modelId || '');
-  const [voiceByPool, setVoiceByPool] = useState<Record<VoicePool, string>>({ ...FIRST_VOICE, ...prefs.voice });
+  const [voiceByPool, setVoiceByPool] = useState<Partial<Record<VoicePool, string>>>(prefs.voice || {});
   const [speed, setSpeed] = useState(prefs.speed || 1);
   const [pitch, setPitch] = useState(prefs.pitch || 0);
   const [favorites, setFavorites] = useState<string[]>(prefs.favorites || []);
 
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => localStorage.getItem(draftKey(user.uid)) || '');
   const [shared, setShared] = useState<SharedVoice[]>([]);
   const [mine, setMine] = useState<VoiceProfile[]>([]);
   const [browser, setBrowser] = useState<BrowserTab | null>(null);
@@ -143,7 +125,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
   const [error, setError] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [results, setResults] = useState<Clip[]>([]);
-  const [past, setPast] = useState<GenerationRecord[]>([]);
+  const [past, setPast] = useState<Clip[]>([]);
   const [justMade, setJustMade] = useState('');
   const [panel, setPanel] = useState<'tune' | 'emotion' | null>(null);
 
@@ -151,13 +133,14 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
   const textarea = useRef<HTMLTextAreaElement | null>(null);
   const references = useRef(new Map<string, string>());
 
-  const model = models.find((m) => m.id === modelId) || models.find((m) => m.isDefault) || models[0];
+  const model = models.find((m) => m.id === modelId) || models.find((m) => m.id === site.studio.defaultVersion) || models.find((m) => m.isDefault) || models[0];
   const pool: VoicePool = model ? modelPool(model) : 'studio';
-  const voices = useMemo(() => buildVoices(models, shared, mine), [models, shared, mine]);
+  const voices = useMemo(() => buildVoices(models, shared, mine, site.studio.hiddenVoices), [models, shared, mine, site.studio.hiddenVoices]);
+  const shelfIds = pool === 'free' ? site.studio.shelfFree : site.studio.shelfV1;
   const poolVoices = voices.filter((v) => v.pool === pool);
   const voice =
     poolVoices.find((v) => v.id === voiceByPool[pool]) ||
-    poolVoices.find((v) => v.id === FIRST_VOICE[pool]) ||
+    poolVoices.find((v) => v.id === shelfIds[0]) ||
     poolVoices[0];
   const poolNames = useMemo(() => {
     const names: Partial<Record<VoicePool, string>> = {};
@@ -169,12 +152,41 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
   }, [models]);
 
   useEffect(() => {
-    fetchSharedVoices().then(setShared).catch(() => {});
+    listVoices().then(setShared).catch(() => {});
   }, []);
   useEffect(() => {
-    fetchVoiceProfiles(user.uid).then(setMine).catch(() => {});
-    fetchUserGenerations(user.uid).then(setPast).catch(() => {});
+    myVoices(user.uid).then(setMine).catch(() => {});
   }, [user.uid]);
+  useEffect(() => {
+    // เสียงที่ยังไม่หมดอายุ จับคู่กับข้อความในประวัติ รีเฟรชแล้วยังฟังได้
+    Promise.all([liveClips(user.uid, site.history.keepMinutes), fetchUserGenerations(user.uid)])
+      .then(([clips, records]) =>
+        setPast(
+          records.flatMap((g): Clip[] => {
+            const c = clips.find((x) => x.id === g.id);
+            return c
+              ? [{
+                  id: g.id,
+                  blob: c.blob,
+                  url: URL.createObjectURL(c.blob),
+                  text: g.text,
+                  voiceName: g.voice,
+                  modelName: publicModelName(g.modelName),
+                  when: new Date(c.at),
+                }]
+              : [];
+          })
+        )
+      )
+      .catch(() => {});
+  }, [user.uid, site.history.keepMinutes]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(draftKey(user.uid), text);
+    } catch {
+      // เก็บร่างไม่ได้ก็ไม่เป็นไร
+    }
+  }, [user.uid, text]);
   useEffect(() => {
     if (cooldown <= 0) return;
     const t = setTimeout(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
@@ -225,9 +237,13 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     if (v.audioUrl.startsWith('data:')) return v.audioUrl;
     const hit = references.current.get(v.id);
     if (hit) return hit;
-    const res = await fetch(v.audioUrl).catch(() => null);
-    if (!res?.ok) throw new Error('โหลดเสียงนี้ไม่สำเร็จ กรุณาลองใหม่ หรือเลือกเสียงอื่น');
-    const dataUrl = await blobToDataUrl(await res.blob());
+    const failed = 'โหลดเสียงนี้ไม่สำเร็จ กรุณาลองใหม่ หรือเลือกเสียงอื่น';
+    let dataUrl = await resolveAudio(v.audioUrl).catch(() => '');
+    if (!dataUrl.startsWith('data:')) {
+      const res = dataUrl ? await fetch(dataUrl).catch(() => null) : null;
+      if (!res?.ok) throw new Error(failed);
+      dataUrl = await blobToDataUrl(await res.blob());
+    }
     references.current.set(v.id, dataUrl);
     return dataUrl;
   };
@@ -285,6 +301,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
       setJustMade(res.id);
       results.slice(KEEP_RESULTS - 1).forEach((r) => URL.revokeObjectURL(r.url));
       setResults((prev) => [result, ...prev.slice(0, KEEP_RESULTS - 1)]);
+      void putClip({ id: res.id, uid: user.uid, blob: res.audioBlob, at: Date.now() }).catch(() => {});
       void saveGenerationRecord({
         ...record,
         id: res.id,
@@ -292,7 +309,6 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
         cost: res.cost,
         status: 'success',
         durationMs: res.durationMs,
-        audioBlob: res.audioBlob,
       }).catch(() => {});
       onGenerated?.();
     } catch (err) {
@@ -321,7 +337,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     if (!p || !window.confirm(`ลบเสียง "${p.name}" ถาวร?`)) return;
     setMine((prev) => prev.filter((x) => x.id !== id));
     if (!id.startsWith('tmp-')) {
-      deleteVoiceProfile(p.id, p.storagePath).catch(() => {
+      deleteMyVoice(p.id).catch(() => {
         setMine((prev) => [p, ...prev]);
         setError('ลบเสียงไม่สำเร็จ');
       });
@@ -366,27 +382,18 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
     if (next) pickVoice(next);
   };
 
-  const shelf = SHELF[pool]
+  const shelf = shelfIds
     .map((id) => poolVoices.find((v) => v.id === id))
     .filter((v): v is VoiceItem => Boolean(v));
   const colorOfName = (name: string) => voiceColor(voices.find((v) => v.name === name)?.id || name);
 
   /** ไทม์ไลน์: ที่เพิ่งสร้างในรอบนี้ ต่อด้วยของเก่าจากประวัติ */
   const clips: Clip[] = [
-    ...results.map((r): Clip => ({ ...r, when: r.when })),
-    ...past
-      .filter((g) => g.status === 'success' && g.audioUrl && !results.some((r) => r.id === g.id))
-      .map(
-        (g): Clip => ({
-          id: g.id,
-          url: g.audioUrl as string,
-          text: g.text,
-          voiceName: g.voice.replace(/^library:/, '').replace(/^(default|cloned)$/, 'เสียงเดิม'),
-          modelName: publicModelName(g.modelName),
-          when: toDate(g.createdAt),
-        })
-      ),
-  ].slice(0, 8);
+    ...results,
+    ...past.filter((c) => !results.some((r) => r.id === c.id)),
+  ]
+    .filter((c) => now - c.when.getTime() < site.history.keepMinutes * 60_000)
+    .slice(0, 8);
 
   const tool = (on: boolean) =>
     `shrink-0 h-11 px-4 rounded-full text-[15px] whitespace-nowrap cursor-pointer transition-colors ${
@@ -449,7 +456,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
               }
             }}
             aria-label="ข้อความที่จะให้อ่าน"
-            placeholder={`พิมพ์ให้ ${voice?.name || 'เสียงนี้'} พูด`}
+            placeholder={site.studio.placeholder.replace('{เสียง}', voice?.name || 'เสียงนี้')}
             className="block w-full min-h-[128px] sm:min-h-[190px] [field-sizing:content] max-h-[60vh] resize-none bg-transparent px-5 sm:px-8 pt-6 sm:pt-7 pb-3 pr-16 text-xl sm:text-2xl leading-[1.75] text-white placeholder:text-zinc-500 focus:outline-none"
           />
           {text && (
@@ -461,9 +468,9 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
 
         {!text && (
           <div className="px-5 sm:px-8 pb-3 flex gap-x-6 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
-            {EXAMPLES.map(([label, body]) => (
+            {site.studio.examples.filter((x) => x.label && x.text).map(({ label, text: body }) => (
               <button key={label} type="button" onClick={() => setText(body)} className="py-2 text-[15px] text-zinc-400 hover:text-white underline underline-offset-4 decoration-zinc-700 hover:decoration-white cursor-pointer">
-                ลอง{label}
+                {label}
               </button>
             ))}
           </div>
@@ -552,9 +559,10 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
       </section>
 
       {/* ไทม์ไลน์เสียงที่สร้าง */}
-      {clips.length > 0 && (
+      {site.studio.showClips && clips.length > 0 && (
         <section className="pt-4" aria-label="เสียงที่สร้าง">
-          <h2 className="text-2xl font-bold mb-5">เสียงที่คุณสร้าง</h2>
+          <h2 className="text-2xl font-bold mb-1">{site.studio.clipsTitle}</h2>
+          <p className="text-[15px] text-zinc-400 mb-6">เก็บไว้ {site.history.keepMinutes} นาทีแล้วหายเอง โหลดเก็บไว้ก่อนนะ</p>
           <ol>
             {clips.map((c, i) => {
               const color = colorOfName(c.voiceName);

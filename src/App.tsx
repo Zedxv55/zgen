@@ -7,13 +7,14 @@ import { auth, googleProvider } from './lib/firebase';
 import { ApiKeysPage } from './pages/ApiKeysPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { LoginPage } from './pages/LoginPage';
-import { StudioPage } from './pages/StudioPage';
+import { draftKey, StudioPage } from './pages/StudioPage';
 import { TokensPage } from './pages/TokensPage';
 import {
   ensureUserProfile,
   fetchEnabledModels,
   fetchSystemConfig,
 } from './services/firestoreService';
+import { previewPage, useSite } from './site/SiteContext';
 import { parseStats } from './services/siteStats';
 import type { AppPage, SystemConfig, TTSModel, UserProfile } from './types/studio';
 import { isAdminEmail } from './utils/studioLogic';
@@ -24,14 +25,14 @@ const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default:
 function pageFromPathname(pathname: string): AppPage {
   if (pathname.startsWith('/admin')) return 'admin';
   if (pathname.startsWith('/history')) return 'history';
-  if (pathname.startsWith('/tokens')) return 'tokens';
-  if (pathname.startsWith('/api')) return 'api';
+  if (pathname.startsWith('/plans') || pathname.startsWith('/tokens')) return 'tokens';
+  // ไม่ใช้ /api เพราะบน Vercel เป็นที่อยู่ของเซิร์ฟเวอร์ รีเฟรชแล้วจะไม่ได้หน้าเว็บ
+  if (pathname.startsWith('/developers')) return 'api';
   return 'studio';
 }
 
 function pathnameFromPage(page: AppPage): string {
-  if (page === 'studio') return '/';
-  return `/${page}`;
+  return { studio: '/', history: '/history', tokens: '/plans', api: '/developers', admin: '/admin' }[page];
 }
 
 export default function App() {
@@ -42,8 +43,9 @@ export default function App() {
     allowSignups: true,
     announcement: '',
   });
+  const site = useSite();
   const [activePage, setActivePage] = useState<AppPage>(() =>
-    pageFromPathname(window.location.pathname)
+    previewPage && previewPage !== 'cover' ? (previewPage as AppPage) : pageFromPathname(window.location.pathname)
   );
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState('');
@@ -121,6 +123,12 @@ export default function App() {
     handleNavigate('studio');
   };
 
+  /** เปิดสตูดิโอพร้อมข้อความที่เลือกจากประวัติ */
+  const handleReuse = (text: string) => {
+    if (user && text) localStorage.setItem(draftKey(user.uid), text);
+    handleNavigate('studio');
+  };
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-black grid place-items-center">
@@ -132,7 +140,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      {!user ? (
+      {!user || previewPage === 'cover' ? (
         <LoginPage
           onLogin={() => void handleGoogleLogin()}
           loading={loginLoading}
@@ -140,6 +148,13 @@ export default function App() {
           announcement={systemConfig.announcement}
           stats={parseStats(systemConfig.updatedBy)}
         />
+      ) : site.maintenance.on && !isAdminEmail(user.email) ? (
+        <div className="min-h-screen bg-black text-white grid place-items-center p-8">
+          <div className="text-center space-y-6">
+            <Logo size={72} className="mx-auto" />
+            <p className="text-3xl sm:text-5xl font-bold leading-[1.4] [text-wrap:balance]">{site.maintenance.message}</p>
+          </div>
+        </div>
       ) : (
         <AppShell
           user={user}
@@ -159,10 +174,10 @@ export default function App() {
               }}
             />
           )}
-          {activePage === 'history' && <HistoryPage user={user} />}
-          {activePage === 'tokens' && <TokensPage user={user} models={models} />}
+          {activePage === 'history' && <HistoryPage user={user} onReuse={handleReuse} />}
+          {activePage === 'tokens' && <TokensPage user={user} />}
           {activePage === 'api' && <ApiKeysPage user={user} />}
-          {activePage === 'admin' && (
+          {activePage === 'admin' && isAdminEmail(user.email) && (
             <Suspense fallback={<p className="text-sm text-zinc-400">กำลังโหลด...</p>}>
             <AdminPage
               currentUser={user}

@@ -244,6 +244,30 @@ service cloud.firestore {
       allow delete: if isValidId(voiceId) && isAdmin();
     }
 
+    // เนื้อเสียงของคลังเสียงกลาง (โปรเจกต์นี้ไม่มี Storage) ผู้ใช้ที่ล็อกอินฟังได้ แอดมินเพิ่ม/ลบได้
+    match /voiceAudio/{chunkId} {
+      allow read: if isVerifiedUser();
+      allow create: if isValidId(chunkId) && isAdmin()
+        && incoming().keys().hasOnly(['key', 'n', 'data', 'createdAt'])
+        && incoming().key is string && incoming().key.size() <= 128
+        && incoming().n is int && incoming().n >= 0 && incoming().n < 10
+        && incoming().data is string && incoming().data.size() <= 750000
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // เนื้อหาหน้าเว็บที่แอดมินแก้ได้ ทุกคนอ่านได้ (หน้าปกเปิดก่อนล็อกอิน)
+    match /site/{docId} {
+      allow get: if docId == 'content';
+      allow list: if false;
+      allow create, update: if docId == 'content' && isAdmin()
+        && incoming().keys().hasOnly(['json', 'updatedAt'])
+        && incoming().json is string && incoming().json.size() <= 100000
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
     match /apiKeys/{keyId} {
       allow get: if isValidId(keyId) && (isAdmin() || isOwner(existing().uid));
       allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
