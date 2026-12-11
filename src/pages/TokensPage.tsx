@@ -12,7 +12,7 @@ export const TokensPage: React.FC<TokensPageProps> = ({ user, models }) => {
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-white">โทเค็นการใช้งาน</h1>
         <p className="text-sm text-zinc-400 mt-1">
-          ตรวจสอบสิทธิ์และอัตราการใช้โทเค็นของแต่ละโมเดลในระบบ
+          ตรวจสอบสิทธิ์และอัตราการใช้โทเค็นของแต่ละรุ่น
         </p>
       </div>
 
@@ -58,14 +58,14 @@ export const TokensPage: React.FC<TokensPageProps> = ({ user, models }) => {
       {/* Model Pricing Table */}
       <div className="bg-[#13161D] border border-white/[0.08] rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-white/[0.08]">
-          <h2 className="text-sm font-semibold text-white">อัตราโทเค็นแยกตามโมเดล</h2>
+          <h2 className="text-sm font-semibold text-white">อัตราโทเค็นแยกตามรุ่น</h2>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-white/[0.06] text-xs text-zinc-400">
-                <th className="py-3 px-5 font-medium">โมเดล</th>
+                <th className="py-3 px-5 font-medium">รุ่น</th>
                 <th className="py-3 px-4 font-medium">โคลนเสียง</th>
                 <th className="py-3 px-4 font-medium text-right">จำกัดต่อครั้ง</th>
                 <th className="py-3 px-5 font-medium text-right">โทเค็น / ตัวอักษร</th>
@@ -76,7 +76,6 @@ export const TokensPage: React.FC<TokensPageProps> = ({ user, models }) => {
                 <tr key={m.id} className="hover:bg-white/[0.02]">
                   <td className="py-3 px-5">
                     <p className="font-medium text-zinc-100">{m.displayName}</p>
-                    <p className="text-xs font-mono text-zinc-500">{m.openrouterModelId}</p>
                   </td>
                   <td className="py-3 px-4 text-xs text-zinc-300">
                     {m.supportsCloning ? 'รองรับ' : 'ไม่รองรับ'}

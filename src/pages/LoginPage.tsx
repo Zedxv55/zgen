@@ -86,7 +86,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <div className="pt-3 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-zinc-400">
               <div>
                 <p className="font-medium text-zinc-200">สร้างเสียงพูดทันที</p>
-                <p className="mt-0.5">เลือกโมเดลฟรีและใส่อารมณ์</p>
+                <p className="mt-0.5">เลือกเสียงและใส่อารมณ์ได้</p>
               </div>
               <div>
                 <p className="font-medium text-zinc-200">โคลนเสียงจากไมค์</p>

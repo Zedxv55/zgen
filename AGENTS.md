@@ -17,6 +17,14 @@
 - **คลังเสียงกลาง** (`sharedVoices`): แอดมินเพิ่มที่หน้าแอดมิน → คลังเสียง (`src/components/SharedVoicesAdmin.tsx`) ผู้ใช้เลือกใช้ได้แต่แก้ไม่ได้ หน้าเว็บไม่มีปุ่มดาวน์โหลดไฟล์ต้นแบบ (ไฟล์ยังอ่านได้ผ่าน Storage สำหรับผู้ใช้ที่ล็อกอิน เพราะต้องส่งเป็น reference)
 - **โคลนเสียงตัวเอง**: ผู้ใช้ทั่วไปอัดจากไมค์ได้อย่างเดียว (อัปโหลดไฟล์ได้เฉพาะแอดมิน) และ `voiceProfiles` อ่าน/ใช้ได้เฉพาะเจ้าของบัญชี
 
+## 2.15 รุ่น zgen (ผู้ใช้ไม่เห็นโมเดลจริง)
+- ผู้ใช้เห็นแค่ชื่อรุ่น (`zgen v1`, `zgen free`) โมเดลจริงอยู่ที่ `server/versions.ts` และแอดมินเปลี่ยนได้ที่หน้าแอดมิน → รุ่น zgen
+- เอกสาร `models/zgen-*` ใน Firestore ผู้ใช้อ่านได้ ช่อง `openrouterModelId` จึงเก็บแบบเข้ารหัส (`z1.…`) ด้วย env `MODEL_SECRET` (ไม่ได้ตั้ง = ใช้ `OPENROUTER_API_KEY`) ถอดไม่ได้จะกลับไปใช้ค่าเริ่มต้น
+- **ห้ามใส่ชื่อโมเดลจริงในโค้ดที่หน้าเว็บผู้ใช้โหลด** (`src/` ยกเว้นหน้าแอดมินซึ่งแยกไฟล์ด้วย `React.lazy`) และห้ามส่ง error ดิบจากผู้ให้บริการให้คนที่ไม่ใช่แอดมิน
+- `zgen free` ใช้ Edge TTS (`server/freeTts.ts`) ซึ่งไม่ใช่ API ทางการของ Microsoft ข้อความผู้ใช้ต้องผ่าน `prepareFreeText` ก่อนเสมอ (กันแทรก SSML)
+- รายการเสียงสร้างจาก `scripts/build-free-voices.mjs` ได้ `src/data/freeVoices.json` (หน้าเว็บ) และ `server/freeVoices.json` (ชื่อเสียงจริง ฝั่งเซิร์ฟเวอร์เท่านั้น)
+- Cloud Functions (`functions/`) ยังไม่รองรับรุ่น zgen
+
 ## 2.2 Rate limit
 - ต่อผู้ใช้ `RATE_LIMIT_PER_MIN` (10) และรวมทั้งเว็บ `GLOBAL_RATE_LIMIT_PER_MIN` (10) ต่อนาที (`src/utils/studioLogic.ts`, `server.ts`, `functions/src/rateLimit.ts`)
 - ติดลิมิตตอบ HTTP 429 + `{ error, retryAfterSec }` + Header `Retry-After` หน้าเว็บนับถอยหลังแล้วเปิดปุ่มให้เองเมื่อครบเวลา
@@ -28,7 +36,7 @@
 
 ## 4. คำสั่งตรวจสอบก่อน Commit / Deploy
 ```bash
-npx --yes tsx --test src/utils/studioLogic.test.ts
+npx --yes tsx --test src/utils/studioLogic.test.ts server/versions.test.ts
 npm run lint
 npm run lint:rules
 npm run build

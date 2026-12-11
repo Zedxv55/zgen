@@ -89,7 +89,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
   const curlExamples = [
     {
       id: 'models',
-      title: '1. ดูรายการโมเดลที่เปิดใช้งาน',
+      title: '1. ดูรายการรุ่นที่เปิดใช้งาน',
       method: 'GET',
       path: '/api/models',
       code: `curl -X GET "${baseUrl}/api/models" \\\n  -H "Authorization: Bearer YOUR_API_KEY"`,
@@ -99,7 +99,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
       title: '2. สร้างเสียงพูดจากข้อความ (และโคลนเสียง)',
       method: 'POST',
       path: '/api/generate',
-      code: `curl -X POST "${baseUrl}/api/generate" \\\n  -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "model": "fish-audio/s3-pro:free",\n    "text": "[excited] สวัสดีครับ ทดสอบเรียกใช้งานผ่าน API",\n    "voice": "default"\n  }'`,
+      code: `curl -X POST "${baseUrl}/api/generate" \\\n  -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "model": "zgen-v1",\n    "text": "[excited] สวัสดีครับ ทดสอบเรียกใช้งานผ่าน API",\n    "voice": "default"\n  }'`,
     },
     {
       id: 'me',

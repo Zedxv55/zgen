@@ -18,9 +18,16 @@ export function resolveApiBaseUrl(raw: string | undefined | null): string {
 /** ลิมิตรวมทั้งเว็บ (ทุกคน + AI ที่เรียกผ่าน API รวมกัน) ต่อนาที กันโควตาโมเดลฟรีหมด */
 export const GLOBAL_RATE_LIMIT_PER_MIN = 10;
 
-export function rateLimitMessageThai(scope: 'user' | 'global', retryAfterSec: number): string {
+/** zgen free มีลิมิตรวมแยกต่างหาก เพราะไม่กินโควตาของ zgen v1 */
+export const FREE_GLOBAL_RATE_LIMIT_PER_MIN = 60;
+
+export function rateLimitMessageThai(
+  scope: 'user' | 'global',
+  retryAfterSec: number,
+  globalLimit = GLOBAL_RATE_LIMIT_PER_MIN
+): string {
   return scope === 'global'
-    ? `ติดลิมิต: ตอนนี้มีการเจนเสียงพร้อมกันครบ ${GLOBAL_RATE_LIMIT_PER_MIN} ครั้งในนาทีนี้แล้ว กรุณารออีก ${retryAfterSec} วินาที แล้วค่อยเจนต่อ`
+    ? `ติดลิมิต: ตอนนี้มีการเจนเสียงพร้อมกันครบ ${globalLimit} ครั้งในนาทีนี้แล้ว กรุณารออีก ${retryAfterSec} วินาที แล้วค่อยเจนต่อ`
     : `ติดลิมิต: คุณเจนครบ ${RATE_LIMIT_PER_MIN} ครั้งในนาทีนี้แล้ว กรุณารออีก ${retryAfterSec} วินาที แล้วค่อยเจนต่อ`;
 }
 export const CLONE_MIN_SEC = 10;
@@ -35,34 +42,6 @@ export const EMOTION_TAGS = [
   { tag: '[laughing]', label: 'หัวเราะ' },
   { tag: '[sigh]', label: 'ถอนหายใจ' },
 ] as const;
-
-/** เสียงสำเร็จรูป 24 เสียงของ HeyGen Voice (ใช้ผ่านพารามิเตอร์ voice) */
-export const HEYGEN_VOICES = [
-  { voiceId: 'nadine', label: 'Nadine' },
-  { voiceId: 'tabitha', label: 'Tabitha' },
-  { voiceId: 'bram', label: 'Bram' },
-  { voiceId: 'gareth', label: 'Gareth' },
-  { voiceId: 'noelle', label: 'Noelle' },
-  { voiceId: 'meredith', label: 'Meredith' },
-  { voiceId: 'sabrina', label: 'Sabrina' },
-  { voiceId: 'lucian', label: 'Lucian' },
-  { voiceId: 'weston', label: 'Weston' },
-  { voiceId: 'vincent', label: 'Vincent' },
-  { voiceId: 'soren', label: 'Soren' },
-  { voiceId: 'elowen', label: 'Elowen' },
-  { voiceId: 'jocelyn', label: 'Jocelyn' },
-  { voiceId: 'marielle', label: 'Marielle' },
-  { voiceId: 'corinne', label: 'Corinne' },
-  { voiceId: 'kieran', label: 'Kieran' },
-  { voiceId: 'hugh', label: 'Hugh' },
-  { voiceId: 'ewan', label: 'Ewan' },
-  { voiceId: 'jonah', label: 'Jonah' },
-  { voiceId: 'iona', label: 'Iona' },
-  { voiceId: 'cecily', label: 'Cecily' },
-  { voiceId: 'simon', label: 'Simon' },
-  { voiceId: 'felicity', label: 'Felicity' },
-  { voiceId: 'rory', label: 'Rory' },
-];
 
 /** เพิ่มเลขนี้เมื่อเปลี่ยนไฟล์ใน public/voices/ เพื่อไม่ให้เบราว์เซอร์ใช้ไฟล์เก่าที่แคชไว้ */
 const VOICE_FILES_VERSION = 2;
@@ -83,6 +62,16 @@ export const BUILTIN_VOICE_SCRIPT =
   'ยินดีต้อนรับสู่ ซีเจน เว็บสร้างเสียงพูดด้วย AI แค่พิมพ์ข้อความ เลือกเสียงที่ชอบ ' +
   'แล้วกดสร้างเสียง ก็ฟังได้ทันที ง่ายและรวดเร็ว';
 
+export const VOICE_CATEGORIES = [
+  { id: 'general', label: 'ทั่วไป' },
+  { id: 'story', label: 'เล่าเรื่อง' },
+  { id: 'news', label: 'ข่าว' },
+  { id: 'social', label: 'คลิปสั้น' },
+  { id: 'ads', label: 'โฆษณา' },
+  { id: 'education', label: 'สอน' },
+  { id: 'character', label: 'ตัวละคร' },
+] as const;
+
 export interface BuiltinVoice {
   id: string;
   name: string;
@@ -101,8 +90,7 @@ export interface BuiltinVoice {
 }
 
 /**
- * เสียงเริ่มต้นของ zgen (ไฟล์อยู่ใน public/voices/ สร้างจาก HeyGen Voice)
- * ใช้ได้ทุกโมเดล: HeyGen ใช้เสียงในตัว ส่วน Fish Audio โคลนจากไฟล์ จึงได้น้ำเสียงเดิมทุกครั้ง
+ * เสียงเริ่มต้นของ zgen (ไฟล์อยู่ใน public/voices/) โคลนจากไฟล์ จึงได้น้ำเสียงเดิมทุกครั้ง
  * คำอธิบายโทนเสียงวัดจากระดับเสียง (pitch) ของไฟล์
  */
 export const BUILTIN_VOICES: BuiltinVoice[] = [
@@ -158,22 +146,15 @@ export const BUILTIN_VOICES: BuiltinVoice[] = [
   })),
 ];
 
-/** โมเดลที่พูดภาษาไทยได้เฉพาะเมื่อมีเสียงต้นแบบ (ไม่ได้เลือกเสียง = ส่งเสียงว่างกลับมา) */
-export function modelNeedsReference(openrouterModelId: string | undefined): boolean {
-  return /s2\.1-pro-free/i.test(openrouterModelId || '');
-}
+/** ค่าใน voices ของรุ่นที่ใช้เสียงชุด zgen free */
+export const FREE_POOL = 'pool:free';
 
-/** หมายเหตุโมเดลรุ่นเก่าที่ AI Studio สร้างไว้ -> หมายเหตุใหม่ (อัปเดตอัตโนมัติตอนแอดมินเข้าเว็บ) */
-export const LEGACY_MODEL_NOTES: Record<string, string> = {
-  'ตอบสนองรวดเร็ว เหมาะกับบทพูดและคอนเทนต์สั้น': 'เร็ว มีเสียงในตัว 24 เสียง ได้ไฟล์ WAV',
-  'รองรับการใส่อารมณ์และโคลนเสียงธรรมชาติ': 'ภาษาไทยต้องเลือกเสียงจากคลัง (ระบบเลือกเสียงแรกให้อัตโนมัติ)',
-};
-
-export const DEFAULT_MODELS: Omit<TTSModel, 'updatedAt'>[] = [
+/** รุ่นที่ผู้ใช้เห็น ใช้เมื่อแอดมินยังไม่ได้ตั้งค่ารุ่นเอง (เครื่องเสียงจริงอยู่ที่ server/versions.ts) */
+export const DEFAULT_VERSIONS: TTSModel[] = [
   {
-    id: 'fish-audio-s3-pro',
-    displayName: 'Fish Audio S3 Pro (ฟรี)',
-    openrouterModelId: 'fish-audio/s3-pro:free',
+    id: 'zgen-v1',
+    displayName: 'zgen v1',
+    openrouterModelId: 'default',
     enabled: true,
     isDefault: true,
     supportsCloning: true,
@@ -181,35 +162,30 @@ export const DEFAULT_MODELS: Omit<TTSModel, 'updatedAt'>[] = [
     maxChars: 2000,
     costPerChar: 0,
     order: 1,
-    note: 'โมเดลคุณภาพสูงสำหรับภาษาไทยและโคลนเสียง (แนะนำ)',
+    note: 'เสียงสมจริง ใส่อารมณ์และโคลนเสียงได้',
   },
   {
-    id: 'heygen-voice-1-turbo',
-    displayName: 'HeyGen Voice Turbo (ฟรี)',
-    openrouterModelId: 'heygen/heygen-voice-1-turbo:free',
+    id: 'zgen-free',
+    displayName: 'zgen free',
+    openrouterModelId: 'default',
     enabled: true,
     isDefault: false,
-    supportsCloning: true,
-    voices: HEYGEN_VOICES,
+    supportsCloning: false,
+    voices: [{ voiceId: FREE_POOL, label: 'free' }],
     maxChars: 2000,
     costPerChar: 0,
     order: 2,
-    note: 'เร็ว มีเสียงในตัว 24 เสียง ได้ไฟล์ WAV',
-  },
-  {
-    id: 'fish-audio-s2-1-pro',
-    displayName: 'Fish Audio S2.1 Pro (ฟรี)',
-    openrouterModelId: 'fish-audio/s2.1-pro-free:free',
-    enabled: true,
-    isDefault: false,
-    supportsCloning: true,
-    voices: [],
-    maxChars: 2000,
-    costPerChar: 0,
-    order: 3,
-    note: 'ภาษาไทยต้องเลือกเสียงจากคลัง (ระบบเลือกเสียงแรกให้อัตโนมัติ)',
+    note: 'เร็ว เสียงให้เลือกเยอะ หลายภาษา',
   },
 ];
+
+export const isVersionId = (id: string) => id.startsWith('zgen-');
+export const usesFreePool = (m: Pick<TTSModel, 'voices'>) => m.voices?.[0]?.voiceId === FREE_POOL;
+
+/** ชื่อรุ่นในประวัติเก่าเป็นชื่อโมเดลจริง จึงแสดงเป็น zgen v1 แทน */
+export function publicModelName(name: string): string {
+  return /^zgen\b/i.test(name) ? name : 'zgen v1';
+}
 
 export function isAdminEmail(email?: string | null): boolean {
   if (!email) return false;
@@ -250,6 +226,7 @@ export interface OpenRouterSpeechBody {
   model: string;
   input: string;
   response_format: 'mp3' | 'pcm';
+  speed?: number;
   voice?: string;
   input_references?: Array<
     | { type: 'input_audio'; input_audio: { data: string } }
@@ -264,12 +241,14 @@ export function buildOpenRouterSpeechBody(params: {
   referenceAudioDataUrl?: string;
   referenceText?: string;
   responseFormat?: 'mp3' | 'pcm';
+  speed?: number;
 }): OpenRouterSpeechBody {
   const body: OpenRouterSpeechBody = {
     model: params.openrouterModelId,
     input: params.text,
     response_format: params.responseFormat || 'mp3',
   };
+  if (params.speed && params.speed !== 1) body.speed = params.speed;
 
   if (params.referenceAudioDataUrl && params.referenceAudioDataUrl.trim().length > 0) {
     const refs: OpenRouterSpeechBody['input_references'] = [
@@ -384,7 +363,7 @@ export function translateOpenRouterErrorToThai(status: number, rawMessage?: stri
     return 'เซิร์ฟเวอร์โมเดลเสียงขัดข้องชั่วคราว (5xx) ระบบลองใหม่ให้อัตโนมัติแล้วแต่ยังไม่สำเร็จ กรุณาลองอีกครั้งภายหลัง';
   }
   if (status === 200) {
-    return 'โมเดลส่งเสียงว่างกลับมา: ถ้าใช้ภาษาไทยกับ Fish Audio S2.1 Pro (ฟรี) ต้องเลือกเสียงจากคลังหรือเสียงของฉันก่อน หรือลองเปลี่ยนโมเดล';
+    return 'ได้เสียงว่างกลับมา กรุณาลองใหม่ หรือเปลี่ยนเสียง';
   }
   return `เกิดข้อผิดพลาดในการสร้างเสียง (รหัส ${status})${rawMessage ? `: ${rawMessage}` : ''}`;
 }

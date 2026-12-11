@@ -9,7 +9,7 @@ import {
   extractOpenRouterMessage,
   checkSlidingWindowRateLimit,
   countChars,
-  DEFAULT_MODELS,
+  FREE_GLOBAL_RATE_LIMIT_PER_MIN,
   GLOBAL_RATE_LIMIT_PER_MIN,
   isAdminEmail,
   MAX_RETRIES,
@@ -24,6 +24,8 @@ import {
   shouldRetryOpenRouterResponse,
   translateOpenRouterErrorToThai,
 } from '../src/utils/studioLogic.js';
+import { freeVoicePreview, isFreeVoice, prepareFreeText, synthesizeFree } from './freeTts.js';
+import { DEFAULT_ENGINES, ENGINE_FREE, isValidEngine, openEngine, resolveVersion, sealEngine, type VersionDoc } from './versions.js';
 
 dotenv.config();
 
@@ -37,6 +39,13 @@ const firebaseConfig: { projectId: string; firestoreDatabaseId?: string } = fire
 const userRateLimitBuckets = new Map<string, number[]>();
 // ลิมิตรวมทั้งเว็บ (ทุกคนรวมกัน)
 let globalRateLimitBucket: number[] = [];
+// zgen free นับลิมิตแยก ไม่กินโควตาของ zgen v1
+const freeUserBuckets = new Map<string, number[]>();
+let freeGlobalBucket: number[] = [];
+let previewBucket: number[] = [];
+
+/** กุญแจเข้ารหัสชื่อเครื่องเสียงใน Firestore */
+const modelSecret = () => process.env.MODEL_SECRET?.trim() || cleanApiKey(process.env.OPENROUTER_API_KEY) || 'zgen-dev';
 
 class NonRetryableError extends Error {}
 
@@ -51,6 +60,7 @@ async function callOpenRouterTTS(params: {
   voice?: string;
   referenceAudioDataUrl?: string;
   referenceText?: string;
+  speed?: number;
 }): Promise<{ buffer: Buffer; attempts: number; mimeType: string }> {
   const apiKey = cleanApiKey(process.env.OPENROUTER_API_KEY);
   if (!apiKey) {
@@ -205,6 +215,33 @@ function parseFirestoreDoc(docJson: { fields?: Record<string, Record<string, unk
   return out;
 }
 
+async function fetchEnabledModelDocs(idToken: string): Promise<VersionDoc[]> {
+  try {
+    const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
+    const r = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${databaseId}/documents:runQuery`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'models' }],
+            where: { fieldFilter: { field: { fieldPath: 'enabled' }, op: 'EQUAL', value: { booleanValue: true } } },
+          },
+        }),
+      }
+    );
+    if (!r.ok) return [];
+    const rows = (await r.json()) as Array<{ document?: { fields?: Record<string, Record<string, unknown>> } }>;
+    return rows
+      .map((x) => parseFirestoreDoc(x.document || null) as unknown as VersionDoc | null)
+      .filter((x): x is VersionDoc => Boolean(x?.id))
+      .sort((a, b) => Number((a as unknown as { order?: number }).order ?? 0) - Number((b as unknown as { order?: number }).order ?? 0));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * สร้างแอป Express ที่มีเฉพาะ API (/api/*)
  * ใช้ทั้งใน server.ts (AI Studio / Cloud Run / เครื่องตัวเอง) และ api/index.ts (Vercel)
@@ -271,48 +308,68 @@ export function createApiApp() {
       return;
     }
 
-    // If Firebase ID Token, fetch enabled models via Firestore REST API
-    if (authResult.type === 'firebase') {
-      try {
-        const projectId = firebaseConfig.projectId;
-        const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
-        const queryUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents:runQuery`;
-        const qRes = await fetch(queryUrl, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${authResult.idToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            structuredQuery: {
-              from: [{ collectionId: 'models' }],
-              where: {
-                fieldFilter: {
-                  field: { fieldPath: 'enabled' },
-                  op: 'EQUAL',
-                  value: { booleanValue: true },
-                },
-              },
-            },
-          }),
-        });
-        if (qRes.ok) {
-          const rows = (await qRes.json()) as Array<{ document?: { fields?: Record<string, Record<string, unknown>> } }>;
-          const models = rows
-            .map((r) => parseFirestoreDoc(r.document || null))
-            .filter(Boolean)
-            .sort((a, b) => Number(a!.order ?? 0) - Number(b!.order ?? 0));
-          if (models.length > 0) {
-            res.json({ models });
-            return;
-          }
-        }
-      } catch {
-        // Fallback to defaults if Firestore has not been seeded yet
-      }
-    }
+    // บอกเฉพาะข้อมูลที่ผู้ใช้ควรเห็น ไม่บอกเครื่องเสียงจริง
+    const docs = authResult.type === 'firebase' ? await fetchEnabledModelDocs(authResult.idToken) : [];
+    const ids = docs.some((d) => d.id.startsWith('zgen-'))
+      ? docs.filter((d) => d.id.startsWith('zgen-')).map((d) => d.id)
+      : Object.keys(DEFAULT_ENGINES);
+    const models = ids.flatMap((id) => {
+      const v = resolveVersion(id, docs, modelSecret());
+      return v ? [{ id, displayName: v.displayName, maxChars: v.maxChars, costPerChar: v.costPerChar }] : [];
+    });
+    res.json({ models });
+  });
 
-    res.json({ models: DEFAULT_MODELS });
+  // GET /api/voice-preview/:id — เสียงตัวอย่างของ zgen free (แคชที่ CDN ได้นาน)
+  app.get('/api/voice-preview/:id', async (req, res) => {
+    const id = req.params.id;
+    if (!isFreeVoice(id)) {
+      res.status(404).json({ error: 'ไม่พบเสียงนี้' });
+      return;
+    }
+    const check = checkSlidingWindowRateLimit(previewBucket, Date.now(), 120);
+    if (!check.allowed) {
+      res.setHeader('Retry-After', String(check.retryAfterSec));
+      res.status(429).json({ error: 'มีคนฟังตัวอย่างเยอะ กรุณาลองใหม่อีกครั้ง' });
+      return;
+    }
+    previewBucket = check.updatedTimestamps;
+    try {
+      const audio = await freeVoicePreview(id);
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=2592000');
+      res.end(audio);
+    } catch {
+      res.status(502).json({ error: 'โหลดเสียงตัวอย่างไม่สำเร็จ' });
+    }
+  });
+
+  // POST /api/admin/engines — เข้ารหัส (seal) หรือถอดรหัส (open) ชื่อเครื่องเสียงของแต่ละรุ่น เฉพาะแอดมิน
+  app.post('/api/admin/engines', async (req, res) => {
+    const authResult = await verifyBearerToken(req.headers.authorization);
+    if (!authResult || authResult.type !== 'firebase' || !authResult.emailVerified || !isAdminEmail(authResult.email)) {
+      res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบเท่านั้น' });
+      return;
+    }
+    const { seal, open } = (req.body || {}) as { seal?: unknown; open?: unknown };
+    if (typeof seal === 'string') {
+      const engine = seal.trim();
+      if (!isValidEngine(engine)) {
+        res.status(400).json({ error: 'ชื่อโมเดลไม่ถูกต้อง ตัวอย่าง: ผู้ให้บริการ/ชื่อโมเดล:free' });
+        return;
+      }
+      res.json({ sealed: sealEngine(engine, modelSecret()) });
+      return;
+    }
+    const items = Array.isArray(open) ? (open as Array<{ id?: unknown; value?: unknown }>).slice(0, 100) : [];
+    const engines: Record<string, { engine: string; broken: boolean }> = {};
+    for (const it of items) {
+      const id = String(it.id || '');
+      const value = String(it.value || '');
+      const opened = openEngine(value, modelSecret());
+      engines[id] = { engine: opened || DEFAULT_ENGINES[id] || '', broken: !opened && value.startsWith('z1.') };
+    }
+    res.json({ engines, freeEngine: ENGINE_FREE, secretSet: Boolean(process.env.MODEL_SECRET?.trim()) });
   });
 
   // GET /api/me
@@ -403,87 +460,83 @@ export function createApiApp() {
       return;
     }
 
-    const {
-      modelId,
-      model,
-      text,
-      voice,
-      referenceAudioBase64,
-      referenceText,
-      isAdminTest,
-    } = req.body || {};
+    const { modelId, model, text, voice, referenceAudioBase64, referenceText, isAdminTest, speed, pitch } = req.body || {};
+    const isAdmin = isAdminEmail(authResult.email);
 
     if (typeof text !== 'string' || !text.trim()) {
       res.status(400).json({ error: 'กรุณาพิมพ์ข้อความที่ต้องการสร้างเสียง' });
       return;
     }
-
-    // Rate limit: ต่อผู้ใช้ 10 ครั้ง/นาที และรวมทั้งเว็บ 10 ครั้ง/นาที
-    // เช็กทั้งสองก่อน แล้วค่อยนับ เพื่อไม่ให้คำขอที่ถูกปฏิเสธไปกินโควตา
-    const now = Date.now();
-    const userCheck = checkSlidingWindowRateLimit(userRateLimitBuckets.get(authResult.uid) || [], now);
-    const globalCheck = checkSlidingWindowRateLimit(globalRateLimitBucket, now, GLOBAL_RATE_LIMIT_PER_MIN);
-    if (!userCheck.allowed || !globalCheck.allowed) {
-      const scope = !userCheck.allowed ? 'user' : 'global';
-      const retryAfterSec = Math.max(userCheck.retryAfterSec, globalCheck.retryAfterSec);
-      res.setHeader('Retry-After', String(retryAfterSec));
-      res.status(429).json({ error: rateLimitMessageThai(scope, retryAfterSec), retryAfterSec, scope });
-      return;
-    }
-    userRateLimitBuckets.set(authResult.uid, userCheck.updatedTimestamps);
-    globalRateLimitBucket = globalCheck.updatedTimestamps;
-
-    // Verify user profile status from Firestore REST (disabled, unlimited, tokenBalance)
-    const userDoc = parseFirestoreDoc(await firestoreRestGetDoc('users', authResult.uid, authResult.idToken));
-    if (userDoc?.disabled === true) {
-      res.status(403).json({ error: 'บัญชีของคุณถูกระงับการใช้งานชั่วคราว' });
-      return;
-    }
-
-    // Resolve model from Firestore (or default catalog)
-    const targetModelKey = String(modelId || model || '');
-    let modelDoc = targetModelKey
-      ? parseFirestoreDoc(await firestoreRestGetDoc('models', targetModelKey, authResult.idToken))
-      : null;
-
-    if (!modelDoc) {
-      const fallback = DEFAULT_MODELS.find(
-        (m) => m.id === targetModelKey || m.openrouterModelId === targetModelKey
-      ) || DEFAULT_MODELS[0];
-      modelDoc = fallback as unknown as Record<string, unknown>;
-    }
-
-    const openrouterModelId = String(modelDoc.openrouterModelId || '');
-    const maxChars = Number(modelDoc.maxChars || 2000);
-    const costPerChar = Number(modelDoc.costPerChar || 0);
-    const enabled = Boolean(modelDoc.enabled ?? true);
-    const supportsCloning = Boolean(modelDoc.supportsCloning ?? true);
-
-    if (isAdminTest && !isAdminEmail(authResult.email)) {
+    if (isAdminTest && !isAdmin) {
       res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถทดสอบโมเดลได้' });
       return;
     }
 
-    if (!enabled && !isAdminEmail(authResult.email)) {
-      res.status(400).json({ error: 'โมเดลนี้ถูกปิดใช้งานชั่วคราว' });
+    // รุ่นที่ขอ กับข้อมูลผู้ใช้ (อ่านด้วยสิทธิ์ของผู้ใช้เอง)
+    const targetModelKey = String(modelId || model || 'zgen-v1');
+    const [docs, userDocJson] = await Promise.all([
+      fetchEnabledModelDocs(authResult.idToken),
+      firestoreRestGetDoc('users', authResult.uid, authResult.idToken),
+    ]);
+    const userDoc = parseFirestoreDoc(userDocJson);
+    if (userDoc?.disabled === true) {
+      res.status(403).json({ error: 'บัญชีของคุณถูกระงับการใช้งานชั่วคราว' });
       return;
     }
+    let version = resolveVersion(targetModelKey, docs, modelSecret());
+    if (!version && isAdminTest) {
+      // แอดมินทดสอบรุ่นที่ปิดอยู่ได้
+      const d = parseFirestoreDoc(await firestoreRestGetDoc('models', targetModelKey, authResult.idToken));
+      if (d) version = resolveVersion(targetModelKey, [d as unknown as VersionDoc], modelSecret());
+    }
+    if (!version) {
+      res.status(400).json({ error: 'รุ่นเสียงนี้ยังไม่เปิดให้ใช้งาน กรุณารีเฟรชหน้าแล้วเลือกรุ่นใหม่' });
+      return;
+    }
+    const free = version.engine === ENGINE_FREE;
+
+    // Rate limit: เช็กทั้งต่อผู้ใช้และรวมทั้งเว็บก่อน แล้วค่อยนับ คำขอที่ถูกปฏิเสธจะไม่กินโควตา
+    const now = Date.now();
+    const buckets = free ? freeUserBuckets : userRateLimitBuckets;
+    const globalLimit = free ? FREE_GLOBAL_RATE_LIMIT_PER_MIN : GLOBAL_RATE_LIMIT_PER_MIN;
+    const userCheck = checkSlidingWindowRateLimit(buckets.get(authResult.uid) || [], now);
+    const globalCheck = checkSlidingWindowRateLimit(free ? freeGlobalBucket : globalRateLimitBucket, now, globalLimit);
+    if (!userCheck.allowed || !globalCheck.allowed) {
+      const scope = !userCheck.allowed ? 'user' : 'global';
+      const retryAfterSec = Math.max(userCheck.retryAfterSec, globalCheck.retryAfterSec);
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: rateLimitMessageThai(scope, retryAfterSec, globalLimit), retryAfterSec, scope });
+      return;
+    }
+    buckets.set(authResult.uid, userCheck.updatedTimestamps);
+    if (free) freeGlobalBucket = globalCheck.updatedTimestamps;
+    else globalRateLimitBucket = globalCheck.updatedTimestamps;
 
     const chars = countChars(text.trim());
-    if (chars > maxChars) {
-      res.status(400).json({ error: `ข้อความยาวเกินกำหนด (${chars}/${maxChars} ตัวอักษร)` });
+    if (chars > version.maxChars) {
+      res.status(400).json({ error: `ข้อความยาวเกินกำหนด (${chars}/${version.maxChars} ตัวอักษร)` });
       return;
     }
 
-    if (referenceAudioBase64 && !supportsCloning) {
-      res.status(400).json({ error: 'โมเดลที่เลือกไม่รองรับการโคลนเสียง' });
-      return;
+    const voiceId = isAdminTest && !voice ? 'th-01' : voice;
+    if (free) {
+      if (referenceAudioBase64) {
+        res.status(400).json({ error: 'zgen free โคลนเสียงไม่ได้ กรุณาเปลี่ยนเป็น zgen v1' });
+        return;
+      }
+      if (!isFreeVoice(voiceId)) {
+        res.status(400).json({ error: 'เสียงนี้ใช้กับ zgen free ไม่ได้ กรุณาเลือกเสียงใหม่' });
+        return;
+      }
+      if (!prepareFreeText(text)) {
+        res.status(400).json({ error: 'zgen free ไม่อ่านแท็กอารมณ์ กรุณาพิมพ์ข้อความเพิ่ม' });
+        return;
+      }
     }
 
     const unlimited = userDoc ? Boolean(userDoc.unlimited) : true;
     const tokenBalance = userDoc ? Number(userDoc.tokenBalance || 0) : 10000;
-    const cost = calculateGenerationCost(chars, costPerChar, unlimited);
-
+    const cost = calculateGenerationCost(chars, version.costPerChar, unlimited);
     if (!unlimited && tokenBalance < cost) {
       res.status(402).json({
         error: `โทเค็นไม่เพียงพอ (ต้องใช้ ${cost} โทเค็น คงเหลือ ${tokenBalance} โทเค็น)`,
@@ -491,33 +544,43 @@ export function createApiApp() {
       return;
     }
 
+    const safeSpeed = Math.min(2, Math.max(0.5, Number(speed) || 1));
     const startedAt = Date.now();
     try {
-      const { buffer, attempts, mimeType } = await callOpenRouterTTS({
-        openrouterModelId,
-        text: text.trim(),
-        voice: typeof voice === 'string' ? voice : undefined,
-        referenceAudioDataUrl: typeof referenceAudioBase64 === 'string' ? referenceAudioBase64 : undefined,
-        referenceText: typeof referenceText === 'string' ? referenceText : undefined,
-      });
-
-      const durationMs = Date.now() - startedAt;
-      const audioBase64 = buffer.toString('base64');
+      const { buffer, mimeType } = free
+        ? {
+            buffer: await synthesizeFree({
+              voiceId,
+              text: toSpeakableText(text.trim()),
+              speed: safeSpeed,
+              pitch: Number(pitch) || 0,
+            }),
+            mimeType: 'audio/mpeg',
+          }
+        : await callOpenRouterTTS({
+            openrouterModelId: version.engine,
+            text: text.trim(),
+            voice: typeof voice === 'string' && !isFreeVoice(voice) ? voice : undefined,
+            referenceAudioDataUrl: typeof referenceAudioBase64 === 'string' ? referenceAudioBase64 : undefined,
+            referenceText: typeof referenceText === 'string' ? referenceText : undefined,
+            speed: safeSpeed,
+          });
 
       res.json({
-        id: `gen_${Date.now().toString(36)}`,
-        audioBase64,
+        id: `gen_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`,
+        audioBase64: buffer.toString('base64'),
         mimeType,
         byteLength: buffer.byteLength,
         chars,
         cost,
-        durationMs,
-        attempts,
+        durationMs: Date.now() - startedAt,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'ไม่สามารถสร้างเสียงได้ในขณะนี้';
+      const detail = error instanceof Error ? error.message : String(error);
+      console.error(`[generate] ${targetModelKey}: ${detail}`);
+      // รายละเอียดมีชื่อผู้ให้บริการจริง จึงบอกเฉพาะแอดมิน
       res.status(502).json({
-        error: message,
+        error: isAdmin ? detail : 'สร้างเสียงไม่สำเร็จ กรุณาลองใหม่อีกครั้ง หรือเปลี่ยนเสียง/รุ่น',
         durationMs: Date.now() - startedAt,
       });
     }

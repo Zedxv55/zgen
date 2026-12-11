@@ -57,7 +57,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   return (
     <div className="min-h-screen bg-[#0B0D11] text-[#F4F4F5] flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-white/[0.08] lg:bg-[#0F1218] lg:sticky lg:top-0 lg:h-screen">
+      <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:border-r lg:border-white/[0.08] lg:bg-[#0F1218] lg:sticky lg:top-0 lg:h-screen">
         <div className="px-5 py-5 border-b border-white/[0.08] flex items-center gap-2.5">
           <img src="/logo-256.png" alt="" aria-hidden="true" className="w-9 h-9 object-contain shrink-0" />
           <span className="font-semibold text-base tracking-tight text-white whitespace-nowrap">
@@ -75,8 +75,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => handleNavClick(item.id)}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-amber-500 text-zinc-950'
-                    : 'text-zinc-300 hover:text-white hover:bg-white/[0.05]'
+                    ? 'bg-white/[0.08] text-white'
+                    : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
                 }`}
               >
                 {item.icon}
@@ -157,7 +157,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   onClick={() => handleNavClick(item.id)}
                   className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-amber-500 text-zinc-950'
+                      ? 'bg-white/[0.08] text-white'
                       : 'text-zinc-300 hover:bg-white/[0.05]'
                   }`}
                 >
@@ -194,7 +194,11 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         )}
 
-        <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-8">{children}</div>
+        {activePage === 'studio' ? (
+          children
+        ) : (
+          <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-8">{children}</div>
+        )}
       </main>
     </div>
   );

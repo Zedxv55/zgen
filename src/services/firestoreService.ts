@@ -26,7 +26,7 @@ import type {
   UserRole,
   VoiceProfile,
 } from '../types/studio';
-import { DEFAULT_MODELS, generateSafeId, isAdminEmail, LEGACY_MODEL_NOTES, maskApiKey } from '../utils/studioLogic';
+import { DEFAULT_VERSIONS, generateSafeId, isAdminEmail, isVersionId, maskApiKey } from '../utils/studioLogic';
 
 export async function fetchSystemConfig(): Promise<SystemConfig> {
   const path = 'system/config';
@@ -116,60 +116,15 @@ export async function ensureUserProfile(firebaseUser: User): Promise<UserProfile
   };
 }
 
-export async function seedDefaultModelsIfEmpty(adminEmail?: string | null): Promise<TTSModel[]> {
-  if (!isAdminEmail(adminEmail)) {
-    return DEFAULT_MODELS;
-  }
-
-  try {
-    const existing = await getDocs(query(collection(db, 'models'), limit(1)));
-    if (!existing.empty) {
-      // อัปเดตโมเดลที่สร้างไว้ก่อนหน้า: เติมรายการเสียงที่ยังว่าง (เช่น HeyGen 24 เสียง)
-      const all = await fetchAllModels();
-      const patches = all.flatMap((m) => {
-        const def = DEFAULT_MODELS.find((d) => d.openrouterModelId === m.openrouterModelId);
-        const patch: Partial<TTSModel> = {};
-        if (def && def.voices.length > 0 && (!m.voices || m.voices.length === 0)) patch.voices = def.voices;
-        if (LEGACY_MODEL_NOTES[m.note]) patch.note = LEGACY_MODEL_NOTES[m.note];
-        return Object.keys(patch).length > 0 ? [{ id: m.id, patch }] : [];
-      });
-      if (patches.length > 0) {
-        const patchBatch = writeBatch(db);
-        for (const p of patches) {
-          patchBatch.update(doc(db, 'models', p.id), { ...p.patch, updatedAt: serverTimestamp() });
-        }
-        await patchBatch.commit();
-        return fetchAllModels();
-      }
-      return all;
-    }
-
-    const batch = writeBatch(db);
-    for (const m of DEFAULT_MODELS) {
-      batch.set(doc(db, 'models', m.id), {
-        ...m,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    await batch.commit();
-    return fetchAllModels();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'models');
-  }
-}
-
+/** รุ่นที่ผู้ใช้เลือกได้ (zgen v1, zgen free, ...) ถ้าแอดมินยังไม่ได้ตั้งค่า ใช้ค่าเริ่มต้น */
 export async function fetchEnabledModels(): Promise<TTSModel[]> {
-  const path = 'models';
   try {
     const q = query(collection(db, 'models'), where('enabled', '==', true), limit(50));
     const snap = await getDocs(q);
-    if (snap.empty) {
-      return DEFAULT_MODELS.filter((m) => m.enabled);
-    }
-    const items = snap.docs.map((d) => d.data() as TTSModel);
-    return items.sort((a, b) => a.order - b.order);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+    const items = snap.docs.map((d) => d.data() as TTSModel).filter((m) => isVersionId(m.id));
+    return items.length > 0 ? items.sort((a, b) => a.order - b.order) : DEFAULT_VERSIONS;
+  } catch {
+    return DEFAULT_VERSIONS;
   }
 }
 

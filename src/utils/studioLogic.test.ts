@@ -7,7 +7,7 @@ import {
   checkSlidingWindowRateLimit,
   GLOBAL_RATE_LIMIT_PER_MIN,
   rateLimitMessageThai,
-  modelNeedsReference,
+  publicModelName,
   toSpeakableText,
   resolveApiBaseUrl,
   cleanApiKey,
@@ -139,9 +139,9 @@ test('HeyGen ส่งได้แค่ PCM: ตรวจจับ error แล
   assert.equal(new DataView(wav.buffer).getUint32(24, true), 44100);
 });
 
-test('S2.1 Pro ฟรีต้องมีเสียงต้นแบบ', () => {
-  assert.equal(modelNeedsReference('fish-audio/s2.1-pro-free:free'), true);
-  assert.equal(modelNeedsReference('fish-audio/s3-pro:free'), false);
+test('ประวัติเก่าไม่โชว์ชื่อโมเดลจริง', () => {
+  assert.equal(publicModelName('zgen free'), 'zgen free');
+  assert.equal(publicModelName('Some Vendor Model'), 'zgen v1');
 });
 
 test('ชื่อเว็บ zgen อ่านว่า ซีเจน', () => {

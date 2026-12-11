@@ -12,14 +12,12 @@ import {
 import { requestSpeechGeneration } from '../services/ttsClient';
 import type { SharedVoice } from '../types/studio';
 import { blobToDataUrl, prepareReferenceAudio } from '../utils/audioUtils';
-import { BUILTIN_VOICE_SCRIPT, DEFAULT_MODELS } from '../utils/studioLogic';
+import { BUILTIN_VOICE_SCRIPT } from '../utils/studioLogic';
 
 /** โคลนเสียงตัวอย่างประมาณ 9 วินาที ("ยินดีต้อนรับสู่ ซีเจน ...") จากไฟล์ต้นแบบ */
 async function generatePreview(referenceBlob: Blob, referenceText: string): Promise<Blob> {
-  const model = DEFAULT_MODELS[0];
   const res = await requestSpeechGeneration({
-    modelId: model.id,
-    openrouterModelId: model.openrouterModelId,
+    modelId: 'zgen-v1',
     text: BUILTIN_VOICE_SCRIPT,
     referenceAudioBase64: await blobToDataUrl(referenceBlob),
     referenceText: referenceText || undefined,

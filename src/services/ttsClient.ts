@@ -15,14 +15,31 @@ export class RateLimitError extends Error {
   }
 }
 
+/** แอดมิน: เข้ารหัส/ถอดรหัสชื่อโมเดลจริงของแต่ละรุ่น */
+export async function adminEngines(body: {
+  seal?: string;
+  open?: Array<{ id: string; value: string }>;
+}): Promise<{ sealed?: string; engines?: Record<string, { engine: string; broken: boolean }>; secretSet?: boolean }> {
+  const token = await auth.currentUser?.getIdToken();
+  const res = await fetch(`${BASE_URL}/api/admin/engines`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `ติดต่อเซิร์ฟเวอร์ไม่สำเร็จ (HTTP ${res.status})`);
+  return data;
+}
+
 export interface GenerateTTSRequest {
   modelId: string;
-  openrouterModelId: string;
   text: string;
   voice?: string;
   referenceAudioBase64?: string;
   referenceText?: string;
   isAdminTest?: boolean;
+  speed?: number;
+  pitch?: number;
 }
 
 export interface GenerateTTSResponse {
@@ -51,12 +68,13 @@ export async function requestSpeechGeneration(
     },
     body: JSON.stringify({
       modelId: payload.modelId,
-      model: payload.openrouterModelId,
       text: payload.text,
       voice: payload.voice,
       referenceAudioBase64: payload.referenceAudioBase64,
       referenceText: payload.referenceText,
       isAdminTest: payload.isAdminTest,
+      speed: payload.speed,
+      pitch: payload.pitch,
       returnBase64: true,
     }),
   });

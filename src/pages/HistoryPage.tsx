@@ -7,6 +7,7 @@ import {
   formatThaiDate,
 } from '../services/firestoreService';
 import type { GenerationRecord, UserProfile } from '../types/studio';
+import { publicModelName } from '../utils/studioLogic';
 
 interface HistoryPageProps {
   user: UserProfile;
@@ -51,7 +52,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user }) => {
       const q = search.trim().toLowerCase();
       return (
         item.text.toLowerCase().includes(q) ||
-        item.modelName.toLowerCase().includes(q)
+        publicModelName(item.modelName).toLowerCase().includes(q)
       );
     }
     return true;
@@ -85,7 +86,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user }) => {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="ค้นหาจากข้อความหรือชื่อโมเดล..."
+            placeholder="ค้นหาจากข้อความหรือชื่อรุ่น..."
             aria-label="ค้นหาประวัติ"
             className="w-full bg-[#13161D] border border-white/[0.08] focus:border-amber-500/60 focus:outline-none rounded-lg pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-500"
           />
@@ -141,7 +142,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user }) => {
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400 tabular-nums">
-                    <span className="font-medium text-zinc-200">{item.modelName}</span>
+                    <span className="font-medium text-zinc-200">{publicModelName(item.modelName)}</span>
                     <span aria-hidden="true">·</span>
                     <span>{item.isCloned ? 'โคลนเสียง' : `เสียง: ${item.voice}`}</span>
                     <span aria-hidden="true">·</span>
@@ -176,7 +177,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user }) => {
                 />
               ) : item.status === 'error' && item.error ? (
                 <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-                  {item.error}
+                  {/openrouter|api\//i.test(item.error) ? 'สร้างเสียงไม่สำเร็จ' : item.error}
                 </p>
               ) : (
                 <p className="text-xs text-zinc-500">ไม่มีไฟล์เสียงจัดเก็บสำหรับรายการนี้</p>

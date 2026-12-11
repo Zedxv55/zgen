@@ -30,14 +30,19 @@ import {
   setDefaultModel,
   updateUserAdminFields,
 } from '../services/firestoreService';
-import { requestSpeechGeneration } from '../services/ttsClient';
+import { adminEngines, requestSpeechGeneration } from '../services/ttsClient';
 import type {
   GenerationRecord,
   ModelVoice,
   TTSModel,
   UserProfile,
 } from '../types/studio';
-import { generateSafeId, isAdminEmail } from '../utils/studioLogic';
+import { DEFAULT_VERSIONS, FREE_POOL, generateSafeId, isAdminEmail, isVersionId, usesFreePool } from '../utils/studioLogic';
+
+/** ต้องตรงกับ server/versions.ts */
+const ENGINE_FREE = 'free-tts';
+const DEFAULT_V1_ENGINE = 'fish-audio/s3-pro:free';
+const engineLabel = (e?: string) => (!e ? 'ยังไม่ได้ตั้ง' : e === ENGINE_FREE ? 'Edge TTS (ฟรี)' : `OpenRouter: ${e}`);
 
 interface AdminPageProps {
   currentUser: UserProfile;
@@ -59,6 +64,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   // Models state
   const [models, setModels] = useState<TTSModel[]>([]);
   const [editingModel, setEditingModel] = useState<Omit<TTSModel, 'updatedAt'> | null>(null);
+  const [legacyModels, setLegacyModels] = useState<TTSModel[]>([]);
+  const [engines, setEngines] = useState<Record<string, { engine: string; broken: boolean }>>({});
+  const [editingEngine, setEditingEngine] = useState('');
+  const [secretSet, setSecretSet] = useState(true);
+  const [settingUp, setSettingUp] = useState(false);
   const [testingModelId, setTestingModelId] = useState<string>('');
   const [testAudioUrl, setTestAudioUrl] = useState<string>('');
   const [testAudioModelName, setTestAudioModelName] = useState<string>('');
@@ -114,7 +124,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         fetchRecentGenerationsAdmin(),
         fetchSystemConfig(),
       ]);
-      setModels(m);
+      await applyModels(m);
       setUsers(u);
       setLogs(g);
       setAllowSignups(cfg.allowSignups);
@@ -135,10 +145,51 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setTimeout(() => setNotice(''), 3000);
   };
 
+  // --- Version (รุ่น zgen) Handlers ---
+  /** แยกรุ่น zgen ออกจากโมเดลชุดเก่า แล้วขอให้เซิร์ฟเวอร์ถอดรหัสว่าแต่ละรุ่นใช้โมเดลอะไร */
+  const applyModels = async (all: TTSModel[]) => {
+    const versions = all.filter((m) => isVersionId(m.id));
+    setModels(versions);
+    setLegacyModels(all.filter((m) => !isVersionId(m.id)));
+    try {
+      const res = await adminEngines({ open: versions.map((m) => ({ id: m.id, value: m.openrouterModelId })) });
+      setEngines(res.engines || {});
+      setSecretSet(Boolean(res.secretSet));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'อ่านโมเดลของแต่ละรุ่นไม่สำเร็จ');
+    }
+  };
+
+  /** ครั้งแรก: บันทึกรุ่นเริ่มต้นลง Firestore เพื่อให้แอดมินแก้ได้ */
+  const handleSetupVersions = async () => {
+    setError('');
+    setSettingUp(true);
+    try {
+      for (const v of DEFAULT_VERSIONS) {
+        const engine = usesFreePool(v) ? ENGINE_FREE : DEFAULT_V1_ENGINE;
+        const { sealed } = await adminEngines({ seal: engine });
+        await saveModel({ ...v, openrouterModelId: sealed || '' });
+      }
+      await applyModels(await fetchAllModels());
+      onModelsChanged();
+      flashNotice('พร้อมตั้งค่ารุ่นแล้ว');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'เริ่มตั้งค่ารุ่นไม่สำเร็จ');
+    } finally {
+      setSettingUp(false);
+    }
+  };
+
+  const openEditForm = (m: TTSModel) => {
+    setEditingEngine(engines[m.id]?.engine || '');
+    setEditingModel({ ...m });
+  };
+
   // --- Model CRUD Handlers ---
   const openNewModelForm = () => {
+    setEditingEngine('');
     setEditingModel({
-      id: generateSafeId('model'),
+      id: generateSafeId('zgen').replace(/_/g, '-'),
       displayName: '',
       openrouterModelId: '',
       enabled: true,
@@ -156,29 +207,39 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     e.preventDefault();
     if (!editingModel) return;
     setError('');
-    if (!editingModel.displayName.trim() || !editingModel.openrouterModelId.trim()) {
-      setError('กรุณากรอกชื่อแสดงและ OpenRouter Model ID');
+    const engine = editingEngine.trim();
+    if (!editingModel.displayName.trim() || !engine) {
+      setError('กรุณากรอกชื่อรุ่นและโมเดลที่ใช้จริง');
       return;
     }
     try {
+      const free = engine === ENGINE_FREE;
+      const { sealed } = await adminEngines({ seal: engine });
       await saveModel({
         ...editingModel,
         displayName: editingModel.displayName.trim(),
-        openrouterModelId: editingModel.openrouterModelId.trim(),
+        openrouterModelId: sealed || '',
+        supportsCloning: free ? false : editingModel.supportsCloning,
         note: editingModel.note.trim(),
-        voices: editingModel.voices.filter((v) => v.voiceId.trim() && v.label.trim()),
+        voices: free
+          ? [{ voiceId: FREE_POOL, label: 'free' }]
+          : editingModel.voices.filter((v) => v.voiceId.trim() && v.label.trim() && v.voiceId !== FREE_POOL),
       });
       const updated = await fetchAllModels();
-      setModels(updated);
+      await applyModels(updated);
       setEditingModel(null);
       onModelsChanged();
-      flashNotice('บันทึกข้อมูลโมเดลเรียบร้อยแล้ว');
+      flashNotice('บันทึกรุ่นแล้ว ผู้ใช้จะได้ใช้ทันที');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'บันทึกโมเดลไม่สำเร็จ');
     }
   };
 
   const handleToggleModelEnabled = async (m: TTSModel) => {
+    if (m.enabled && models.filter((x) => x.enabled).length <= 1) {
+      setError('ต้องเปิดไว้อย่างน้อย 1 รุ่น');
+      return;
+    }
     try {
       await saveModel({ ...m, enabled: !m.enabled });
       setModels((prev) => prev.map((x) => (x.id === m.id ? { ...x, enabled: !x.enabled } : x)));
@@ -219,9 +280,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   };
 
   const handleDeleteModel = async (m: TTSModel) => {
+    if (isVersionId(m.id) && models.filter((x) => x.enabled && x.id !== m.id).length === 0) {
+      setError('ต้องเหลือรุ่นที่เปิดใช้อย่างน้อย 1 รุ่น');
+      return;
+    }
+    if (!window.confirm(`ลบ "${m.displayName}" ถาวร?`)) return;
     try {
       await deleteModel(m.id);
       setModels((prev) => prev.filter((x) => x.id !== m.id));
+      setLegacyModels((prev) => prev.filter((x) => x.id !== m.id));
       onModelsChanged();
       flashNotice(`ลบโมเดล "${m.displayName}" แล้ว`);
     } catch (err) {
@@ -235,7 +302,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     try {
       const res = await requestSpeechGeneration({
         modelId: m.id,
-        openrouterModelId: m.openrouterModelId,
         text: 'สวัสดีครับ นี่คือเสียงทดสอบจากระบบผู้ดูแล zgen',
         isAdminTest: true,
       });
@@ -354,7 +420,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
         <div className="flex flex-wrap gap-1 p-1 bg-[#13161D] border border-white/[0.08] rounded-lg self-start">
           {[
-            { id: 'models', label: 'จัดการโมเดล', icon: <Cpu className="w-3.5 h-3.5" /> },
+            { id: 'models', label: 'รุ่น zgen', icon: <Cpu className="w-3.5 h-3.5" /> },
             { id: 'voices', label: 'คลังเสียง', icon: <Mic className="w-3.5 h-3.5" /> },
             { id: 'users', label: 'จัดการผู้ใช้', icon: <Users className="w-3.5 h-3.5" /> },
             { id: 'stats', label: 'สถิติ & Log', icon: <BarChart3 className="w-3.5 h-3.5" /> },
@@ -397,16 +463,46 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {tab === 'models' && (
         <div className="space-y-5">
           <div className="flex items-center justify-between gap-4">
-            <h2 className="text-base font-semibold text-white">รายการโมเดลทั้งหมด ({models.length})</h2>
+            <div>
+              <h2 className="text-base font-semibold text-white">รุ่นที่ผู้ใช้เห็น ({models.length})</h2>
+              <p className="text-[13px] text-zinc-400 mt-1">ผู้ใช้เห็นแค่ชื่อรุ่น ส่วนโมเดลจริงเห็นเฉพาะแอดมิน</p>
+            </div>
             <button
               type="button"
               onClick={openNewModelForm}
+              disabled={models.length === 0}
               className="px-4 py-2 text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 rounded-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              เพิ่มโมเดลใหม่
+              เพิ่มรุ่นใหม่
             </button>
           </div>
+
+          {models.length === 0 && !loadingData && (
+            <div className="bg-[#13161D] border border-white/[0.08] rounded-xl p-5 space-y-3">
+              <p className="text-sm text-zinc-200">
+                ตอนนี้เว็บใช้ค่าเริ่มต้นอยู่: zgen v1 และ zgen free กดปุ่มนี้ครั้งเดียวเพื่อเริ่มเปลี่ยนโมเดลหรือเพิ่มรุ่นเองได้
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleSetupVersions()}
+                disabled={settingUp}
+                className="px-4 py-2 text-sm font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 disabled:opacity-50 rounded-lg cursor-pointer"
+              >
+                {settingUp ? 'กำลังเตรียม...' : 'เริ่มตั้งค่ารุ่น'}
+              </button>
+            </div>
+          )}
+          {models.some((m) => engines[m.id]?.broken) && (
+            <p className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3 text-sm text-amber-200">
+              มีรุ่นที่อ่านค่าโมเดลไม่ได้ เพราะคีย์ของเว็บเปลี่ยนไป กด "แก้ไข" แล้วบันทึกโมเดลใหม่อีกครั้ง
+            </p>
+          )}
+          {models.length > 0 && !secretSet && (
+            <p className="text-[13px] text-zinc-400">
+              แนะนำ: ตั้ง MODEL_SECRET (ข้อความสุ่มยาวๆ) ใน Vercel ไว้ก่อนเปลี่ยน OPENROUTER_API_KEY ไม่อย่างนั้นต้องบันทึกโมเดลของแต่ละรุ่นใหม่
+            </p>
+          )}
 
           {testAudioUrl && (
             <div className="space-y-2">
@@ -422,12 +518,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               className="bg-[#13161D] border border-amber-500/30 rounded-xl p-5 space-y-4"
             >
               <h3 className="text-sm font-semibold text-white">
-                {models.some((m) => m.id === editingModel.id) ? 'แก้ไขโมเดล' : 'เพิ่มโมเดลใหม่'}
+                {models.some((m) => m.id === editingModel.id) ? 'แก้ไขรุ่น' : 'เพิ่มรุ่นใหม่'}
               </h3>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-xs text-zinc-400 block">ชื่อแสดง</label>
+                  <label className="text-xs text-zinc-400 block">ชื่อรุ่นที่ผู้ใช้เห็น</label>
                   <input
                     type="text"
                     required
@@ -439,14 +535,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs text-zinc-400 block">OpenRouter Model ID</label>
+                  <label className="text-xs text-zinc-400 block">โมเดลจริง (ผู้ใช้ไม่เห็น)</label>
                   <input
                     type="text"
                     required
-                    value={editingModel.openrouterModelId}
-                    onChange={(e) =>
-                      setEditingModel({ ...editingModel, openrouterModelId: e.target.value })
-                    }
+                    value={editingEngine}
+                    onChange={(e) => setEditingEngine(e.target.value)}
+                    list="engine-options"
                     placeholder="fish-audio/s3-pro:free"
                     className="w-full bg-[#0B0D11] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
                   />
@@ -480,7 +575,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs text-zinc-400 block">หมายเหตุ (note)</label>
+                <datalist id="engine-options">
+                  <option value={ENGINE_FREE}>Edge TTS (ฟรี)</option>
+                  <option value={DEFAULT_V1_ENGINE} />
+                </datalist>
+                <label className="text-xs text-zinc-400 block">คำอธิบายที่ผู้ใช้เห็น</label>
                 <input
                   type="text"
                   value={editingModel.note}
@@ -585,7 +684,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   type="submit"
                   className="px-4 py-2 text-xs font-semibold bg-amber-500 text-zinc-950 hover:bg-amber-400 rounded-lg cursor-pointer"
                 >
-                  บันทึกโมเดล
+                  บันทึกรุ่น
                 </button>
               </div>
             </form>
@@ -611,9 +710,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </span>
                   </div>
                   <p className="text-xs font-mono text-zinc-400 tabular-nums">
-                    {m.openrouterModelId} · max {m.maxChars} ตัวอักษร · cost {m.costPerChar} ·{' '}
+                    {engineLabel(engines[m.id]?.engine)} · max {m.maxChars} ตัวอักษร · cost {m.costPerChar} ·{' '}
                     {m.supportsCloning ? 'รองรับโคลนเสียง' : 'ไม่รองรับโคลน'} ·{' '}
-                    {m.voices.length} voices
+                    {usesFreePool(m) ? 'เสียงชุดฟรี' : `${m.voices.length} voices`}
                   </p>
                   {m.note && <p className="text-xs text-zinc-500">{m.note}</p>}
                 </div>
@@ -669,7 +768,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditingModel({ ...m })}
+                    onClick={() => openEditForm(m)}
                     className="px-3 py-1.5 text-xs bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200 rounded-lg whitespace-nowrap cursor-pointer"
                   >
                     แก้ไข
@@ -687,6 +786,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             ))}
           </div>
         </div>
+      )}
+
+      {tab === 'models' && legacyModels.length > 0 && (
+        <details className="bg-[#13161D] border border-white/[0.08] rounded-xl p-4">
+          <summary className="text-sm text-zinc-300 cursor-pointer">โมเดลชุดเก่า {legacyModels.length} รายการ (เว็บใหม่ไม่ใช้แล้ว)</summary>
+          <p className="text-[13px] text-zinc-400 mt-2">ลบได้หลังจากอัปเดตเว็บครบทุกที่แล้ว ถ้ายังมีเว็บรุ่นเก่าเปิดอยู่ให้เก็บไว้ก่อน</p>
+          <ul className="mt-3 space-y-2">
+            {legacyModels.map((m) => (
+              <li key={m.id} className="flex items-center justify-between gap-3 text-sm text-zinc-200">
+                <span className="truncate">
+                  {m.displayName} <span className="text-zinc-500 font-mono text-xs">{m.openrouterModelId}</span>
+                </span>
+                <button type="button" onClick={() => void handleDeleteModel(m)} className="text-[13px] text-red-300 hover:text-red-200 cursor-pointer">
+                  ลบ
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       {/* TAB 2: USERS */}

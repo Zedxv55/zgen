@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { AppShell } from './components/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { auth, googleProvider } from './lib/firebase';
-import { AdminPage } from './pages/AdminPage';
 import { ApiKeysPage } from './pages/ApiKeysPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { LoginPage } from './pages/LoginPage';
@@ -13,10 +12,12 @@ import {
   ensureUserProfile,
   fetchEnabledModels,
   fetchSystemConfig,
-  seedDefaultModelsIfEmpty,
 } from './services/firestoreService';
 import type { AppPage, SystemConfig, TTSModel, UserProfile } from './types/studio';
 import { isAdminEmail } from './utils/studioLogic';
+
+// แยกหน้าแอดมินออกจากไฟล์ที่ผู้ใช้ทั่วไปโหลด
+const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
 
 function pageFromPathname(pathname: string): AppPage {
   if (pathname.startsWith('/admin')) return 'admin';
@@ -56,10 +57,7 @@ export default function App() {
     setSystemConfig(cfg);
   };
 
-  const loadModels = async (email?: string | null) => {
-    if (isAdminEmail(email)) {
-      await seedDefaultModelsIfEmpty(email).catch(() => {});
-    }
+  const loadModels = async () => {
     const enabledModels = await fetchEnabledModels();
     setModels(enabledModels);
   };
@@ -76,7 +74,7 @@ export default function App() {
       try {
         const profile = await ensureUserProfile(fbUser);
         setUser(profile);
-        await loadModels(fbUser.email);
+        await loadModels();
       } catch (err) {
         setLoginError(err instanceof Error ? err.message : 'ไม่สามารถเข้าสู่ระบบได้');
         await signOut(auth).catch(() => {});
@@ -161,11 +159,13 @@ export default function App() {
           {activePage === 'tokens' && <TokensPage user={user} models={models} />}
           {activePage === 'api' && <ApiKeysPage user={user} />}
           {activePage === 'admin' && (
+            <Suspense fallback={<p className="text-sm text-zinc-400">กำลังโหลด...</p>}>
             <AdminPage
               currentUser={user}
-              onModelsChanged={() => void loadModels(user.email)}
+              onModelsChanged={() => void loadModels()}
               onSystemConfigChanged={() => void loadConfig()}
             />
+            </Suspense>
           )}
         </AppShell>
       )}
