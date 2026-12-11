@@ -27,7 +27,7 @@ export const WavePlayer: React.FC<{ blob?: Blob; url: string; filename: string; 
   blob,
   url,
   filename,
-  color = '#fff',
+  color,
   autoPlay,
 }) => {
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -72,8 +72,8 @@ export const WavePlayer: React.FC<{ blob?: Blob; url: string; filename: string; 
         type="button"
         onClick={toggle}
         aria-label={playing ? 'หยุดชั่วคราว' : 'เล่นเสียง'}
-        className="w-12 h-12 shrink-0 rounded-full text-black grid place-items-center cursor-pointer"
-        style={{ background: color }}
+        className="w-12 h-12 shrink-0 rounded-full grid place-items-center cursor-pointer"
+        style={color ? { background: color, color: '#000' } : { background: 'var(--color-white)', color: 'var(--color-black)' }}
       >
         {playing ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
       </button>
@@ -83,16 +83,16 @@ export const WavePlayer: React.FC<{ blob?: Blob; url: string; filename: string; 
             Array.from({ length: BARS }, (_, i) => (
               <span
                 key={i}
-                className="flex-1 rounded-full"
+                className={`flex-1 rounded-full ${i / BARS < progress ? 'wave-done' : ''}`}
                 style={{
                   height: `${Math.max(6, (peaks[i] ?? 0.05) * 100)}%`,
-                  background: i / BARS < progress ? color : '#52525b',
+                  background: i / BARS < progress ? color || 'var(--color-white)' : 'var(--color-zinc-600)',
                 }}
               />
             ))
           ) : (
             <span className="w-full h-1.5 rounded-full bg-zinc-700 overflow-hidden">
-              <span className="block h-full rounded-full" style={{ width: `${progress * 100}%`, background: color }} />
+              <span className="block h-full rounded-full wave-done" style={{ width: `${progress * 100}%`, background: color || 'var(--color-white)' }} />
             </span>
           )}
         </div>

@@ -388,7 +388,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           </div>
 
           {models.length === 0 && !loadingData && (
-            <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-5 space-y-3">
+            <div className="bg-panel-low border border-white/[0.08] rounded-xl p-5 space-y-3">
               <p className="text-sm text-zinc-200">
                 ตอนนี้เว็บใช้ค่าเริ่มต้นอยู่: zgen v1 และ zgen free กดปุ่มนี้ครั้งเดียวเพื่อเริ่มเปลี่ยนโมเดลหรือเพิ่มรุ่นเองได้
               </p>
@@ -424,7 +424,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           {editingModel && (
             <form
               onSubmit={handleSaveModel}
-              className="bg-[#101012] border border-brand-500/30 rounded-xl p-5 space-y-4"
+              className="bg-panel-low border border-brand-500/30 rounded-xl p-5 space-y-4"
             >
               <h3 className="text-sm font-semibold text-white">
                 {models.some((m) => m.id === editingModel.id) ? 'แก้ไขรุ่น' : 'เพิ่มรุ่นใหม่'}
@@ -440,7 +440,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setEditingModel({ ...editingModel, displayName: e.target.value })
                     }
-                    className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white"
+                    className="w-full bg-black border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white"
                   />
                 </div>
                 <div className="space-y-1">
@@ -452,7 +452,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) => setEditingEngine(e.target.value)}
                     list="engine-options"
                     placeholder="fish-audio/s3-pro:free"
-                    className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
+                    className="w-full bg-black border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
                   />
                 </div>
                 <div className="space-y-1">
@@ -465,7 +465,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setEditingModel({ ...editingModel, maxChars: Number(e.target.value) })
                     }
-                    className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
+                    className="w-full bg-black border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
                   />
                 </div>
                 <div className="space-y-1">
@@ -478,7 +478,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setEditingModel({ ...editingModel, costPerChar: Number(e.target.value) })
                     }
-                    className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
+                    className="w-full bg-black border border-white/[0.08] rounded-lg px-3 py-2 text-sm font-mono text-white"
                   />
                 </div>
               </div>
@@ -493,7 +493,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   type="text"
                   value={editingModel.note}
                   onChange={(e) => setEditingModel({ ...editingModel, note: e.target.value })}
-                  className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-black border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white"
                 />
               </div>
 
@@ -553,7 +553,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         next[idx] = { ...next[idx], voiceId: e.target.value };
                         setEditingModel({ ...editingModel, voices: next });
                       }}
-                      className="flex-1 bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs font-mono text-white"
+                      className="flex-1 bg-black border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs font-mono text-white"
                     />
                     <input
                       type="text"
@@ -564,7 +564,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         next[idx] = { ...next[idx], label: e.target.value };
                         setEditingModel({ ...editingModel, voices: next });
                       }}
-                      className="flex-1 bg-[#000000] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white"
+                      className="flex-1 bg-black border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white"
                     />
                     <button
                       type="button"
@@ -604,7 +604,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             {models.map((m, idx) => (
               <div
                 key={m.id}
-                className="bg-[#101012] border border-white/[0.08] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                className="bg-panel-low border border-white/[0.08] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
               >
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -698,7 +698,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       )}
 
       {tab === 'models' && legacyModels.length > 0 && (
-        <details className="bg-[#101012] border border-white/[0.08] rounded-xl p-4">
+        <details className="bg-panel-low border border-white/[0.08] rounded-xl p-4">
           <summary className="text-sm text-zinc-300 cursor-pointer">โมเดลชุดเก่า {legacyModels.length} รายการ (เว็บใหม่ไม่ใช้แล้ว)</summary>
           <p className="text-[13px] text-zinc-400 mt-2">ลบได้หลังจากอัปเดตเว็บครบทุกที่แล้ว ถ้ายังมีเว็บรุ่นเก่าเปิดอยู่ให้เก็บไว้ก่อน</p>
           <ul className="mt-3 space-y-2">
@@ -729,7 +729,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {tab === 'settings' && (
         <form
           onSubmit={handleSaveSettings}
-          className="bg-[#101012] border border-white/[0.08] rounded-xl p-6 space-y-5 max-w-2xl"
+          className="bg-panel-low border border-white/[0.08] rounded-xl p-6 space-y-5 max-w-2xl"
         >
           <div className="flex items-center justify-between gap-4">
             <div>
@@ -783,7 +783,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               value={announcement}
               onChange={(e) => setAnnouncement(e.target.value)}
               placeholder="เว้นว่างไว้หากไม่ต้องการแสดงประกาศ"
-              className="w-full bg-[#000000] border border-white/[0.08] rounded-lg px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500"
+              className="w-full bg-black border border-white/[0.08] rounded-lg px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500"
             />
           </div>
 

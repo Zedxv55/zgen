@@ -188,7 +188,7 @@ export const AdminVoices: React.FC<{ onError: (m: string) => void }> = ({ onErro
           </button>
         </div>
 
-        <details className="rounded-2xl bg-[#131315] p-5">
+        <details className="rounded-2xl bg-panel p-5">
           <summary className="cursor-pointer text-[15px]">อัดเสียงสด หรือใส่บทพูดด้วย</summary>
           <div className="mt-4 space-y-4">
             <textarea
@@ -207,7 +207,7 @@ export const AdminVoices: React.FC<{ onError: (m: string) => void }> = ({ onErro
         {jobs.length > 0 && (
           <ul className="space-y-2" aria-live="polite">
             {jobs.map((j) => (
-              <li key={j.id} className="flex items-center gap-3 rounded-xl bg-[#131315] px-4 py-3 text-[15px]">
+              <li key={j.id} className="flex items-center gap-3 rounded-xl bg-panel px-4 py-3 text-[15px]">
                 {j.state === 'work' ? <Loader2 className="w-5 h-5 animate-spin" /> : j.state === 'done' ? <Check className="w-5 h-5" /> : <span className="w-5 text-center text-red-300">!</span>}
                 <span className="font-medium truncate">{j.name}</span>
                 <span className={j.state === 'fail' ? 'text-red-300' : 'text-zinc-400'}>{j.step}</span>
@@ -222,7 +222,7 @@ export const AdminVoices: React.FC<{ onError: (m: string) => void }> = ({ onErro
         {voices.length === 0 && !needRules && <p className="text-zinc-400">ยังไม่มีเสียงที่เพิ่มเอง วางไฟล์ข้างบนได้เลย</p>}
         <ul className="space-y-2">
           {voices.map((v, i) => (
-            <li key={v.id} className={`flex flex-wrap items-center gap-3 rounded-2xl bg-[#131315] p-3 ${v.enabled ? '' : 'opacity-60'}`}>
+            <li key={v.id} className={`flex flex-wrap items-center gap-3 rounded-2xl bg-panel p-3 ${v.enabled ? '' : 'opacity-60'}`}>
               <PreviewAvatar id={v.id} name={v.name} size={52} state={preview.stateOf(v.id)} onToggle={() => preview.toggle(v.id, v.previewUrl || v.audioUrl)} />
               <div className="flex-1 min-w-[180px] space-y-1">
                 <input

@@ -144,7 +144,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
             <RulesHelp feature=" API" />
           </Suspense>
         ) : (
-          <div role="alert" className="bg-yellow-400 text-black rounded-xl px-4 py-3 text-sm font-medium">
+          <div role="alert" className="on-color bg-yellow-400 text-black rounded-xl px-4 py-3 text-sm font-medium">
             API ยังไม่เปิดใช้งาน กรุณาแจ้งแอดมิน
           </div>
         ))}
@@ -165,7 +165,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
       {/* Create Key Form */}
       <form
         onSubmit={handleCreateKey}
-        className="bg-[#101012] border border-white/[0.08] rounded-xl p-5 flex flex-col sm:flex-row gap-3"
+        className="bg-panel-low border border-white/[0.08] rounded-xl p-5 flex flex-col sm:flex-row gap-3"
       >
         <input
           type="text"
@@ -173,7 +173,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
           onChange={(e) => setNewKeyName(e.target.value)}
           placeholder="ตั้งชื่อ API Key เช่น AI Agent, n8n Workflow..."
           aria-label="ชื่อ API Key ใหม่"
-          className="flex-1 bg-[#000000] border border-white/[0.08] focus:border-brand-500/60 focus:outline-none rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-zinc-500"
+          className="flex-1 bg-black border border-white/[0.08] focus:border-brand-500/60 focus:outline-none rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-zinc-500"
         />
         <button
           type="submit"
@@ -200,7 +200,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
               ปิดข้อความนี้
             </button>
           </div>
-          <div className="flex items-center gap-2 bg-[#000000] border border-white/10 rounded-lg px-3.5 py-2.5">
+          <div className="flex items-center gap-2 bg-black border border-white/10 rounded-lg px-3.5 py-2.5">
             <code className="flex-1 text-xs font-mono text-white break-all">{newlyCreatedKey}</code>
             <button
               type="button"
@@ -215,7 +215,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
       )}
 
       {/* Existing Keys List */}
-      <div className="bg-[#101012] border border-white/[0.08] rounded-xl overflow-hidden">
+      <div className="bg-panel-low border border-white/[0.08] rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-white/[0.08] flex items-center gap-2">
           <KeyRound className="w-4 h-4 text-brand-400" />
           <h2 className="text-sm font-semibold text-white">คีย์ของคุณ (จัดเก็บแบบเข้ารหัส SHA-256)</h2>
@@ -271,7 +271,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
       </div>
 
       {/* API Documentation */}
-      <div className="bg-[#101012] border border-white/[0.08] rounded-xl p-5 sm:p-6 space-y-5">
+      <div className="bg-panel-low border border-white/[0.08] rounded-xl p-5 sm:p-6 space-y-5">
         <div className="space-y-1">
           <h2 className="text-base font-semibold text-white">เอกสารการเรียกใช้งาน REST API</h2>
           <p className="text-xs text-zinc-400 leading-relaxed">
@@ -304,7 +304,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
                   <span>{copiedCurl === ex.id ? 'คัดลอกแล้ว' : 'คัดลอก curl'}</span>
                 </button>
               </div>
-              <pre className="bg-[#000000] border border-white/[0.06] rounded-lg p-3.5 text-xs font-mono text-zinc-300 overflow-x-auto leading-relaxed">
+              <pre className="bg-black border border-white/[0.06] rounded-lg p-3.5 text-xs font-mono text-zinc-300 overflow-x-auto leading-relaxed">
                 {ex.code}
               </pre>
             </div>

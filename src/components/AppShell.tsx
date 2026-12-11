@@ -3,6 +3,7 @@ import { Coins, History, KeyRound, LogOut, Mic2, ShieldCheck } from 'lucide-reac
 import type { AppPage, UserProfile } from '../types/studio';
 import { useSite } from '../site/SiteContext';
 import { isAdminEmail } from '../utils/studioLogic';
+import { ThemeButton } from './ThemeButton';
 import { Logo } from './Logo';
 
 interface AppShellProps {
@@ -62,6 +63,7 @@ export const AppShell: React.FC<AppShellProps> = ({ user, activePage, onNavigate
         </nav>
         <div className="mt-auto w-full flex flex-col items-center gap-2">
           <span title={`${user.displayName} (${user.email})`}>{avatar}</span>
+          <ThemeButton label />
           <button
             type="button"
             onClick={onSignOut}
@@ -79,6 +81,7 @@ export const AppShell: React.FC<AppShellProps> = ({ user, activePage, onNavigate
           <span className="text-xl font-bold">zgen</span>
         </div>
         <div className="flex items-center gap-1">
+          <ThemeButton />
           {avatar}
           <button type="button" onClick={onSignOut} aria-label="ออกจากระบบ" className="w-11 h-11 grid place-items-center text-zinc-400 hover:text-white cursor-pointer">
             <LogOut className="w-5 h-5" />

@@ -161,7 +161,7 @@ export const AdminSite: React.FC<{ onNotice: (m: string) => void; onError: (m: s
       </div>
 
       <div className="grid xl:grid-cols-[400px_minmax(0,1fr)] gap-6 items-start">
-        <div className="rounded-2xl bg-[#131315] p-5 space-y-5">
+        <div className="rounded-2xl bg-panel p-5 space-y-5">
           {page === 'cover' && (
             <>
               <Text label="หัวข้อใหญ่" value={cover.headline} onChange={(v) => set('cover', { headline: v })} />

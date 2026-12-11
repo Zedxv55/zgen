@@ -443,7 +443,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ user, models, onGenerate
       )}
 
       {/* เขียนบท */}
-      <section className="rounded-[28px] bg-[#131315] focus-within:bg-[#17171A] transition-colors" aria-label="ข้อความ">
+      <section className="rounded-[28px] bg-panel focus-within:bg-panel-high transition-colors" aria-label="ข้อความ">
         <div className="relative">
           <textarea
             ref={textarea}

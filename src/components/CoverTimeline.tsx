@@ -87,7 +87,7 @@ export const CoverTimeline: React.FC = () => {
           const color = voiceColor(id);
           const on = playing === key;
           const label = (
-            <span className="flex items-center gap-2 pl-3 sm:pl-4 pr-3 shrink-0 w-[104px] sm:w-[150px] text-black">
+            <span className="flex items-center gap-2 pl-3 sm:pl-4 pr-3 shrink-0 w-[104px] sm:w-[150px] text-[#000]">
               {on ? <Pause className="w-4 h-4 fill-current shrink-0" /> : <Play className="w-4 h-4 fill-current shrink-0" />}
               <span className="text-[15px] sm:text-lg font-semibold truncate">{voice?.name}</span>
             </span>
@@ -110,7 +110,7 @@ export const CoverTimeline: React.FC = () => {
                 style={{ left: `${(at / LENGTH) * 100}%`, width: `${(sec / LENGTH) * 100}%`, opacity: playing && !on ? 0.3 : 1 }}
               >
                 <span
-                  className="absolute inset-0 flex items-center opacity-45 group-hover:opacity-80 transition-opacity"
+                  className="absolute inset-0 flex items-center opacity-[var(--wait,0.45)] group-hover:opacity-80 transition-opacity"
                   style={{ background: color }}
                 >
                   {body}

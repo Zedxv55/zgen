@@ -8,7 +8,7 @@ const CONSOLE = `https://console.firebase.google.com/project/${config.projectId}
 export const RulesHelp: React.FC<{ feature: string }> = ({ feature }) => {
   const [copied, setCopied] = useState(false);
   return (
-    <div role="alert" className="rounded-2xl bg-yellow-400 text-black p-6 space-y-4">
+    <div role="alert" className="rounded-2xl on-color bg-yellow-400 text-black p-6 space-y-4">
       <p className="text-xl font-bold">ก่อนใช้{feature} ต้องอัปเดตกฎในฐานข้อมูล 1 ครั้ง</p>
       <ol className="list-decimal pl-5 space-y-1 text-[15px]">
         <li>กด "คัดลอกกฎ"</li>

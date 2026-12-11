@@ -83,7 +83,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
 
   return (
     <div
-      className={`bg-[#101012] border border-white/[0.08] rounded-xl ${
+      className={`bg-panel-low border border-white/[0.08] rounded-xl ${
         compact ? 'p-3' : 'p-4'
       } space-y-2.5`}
     >

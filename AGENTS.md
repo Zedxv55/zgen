@@ -39,6 +39,10 @@
 - เซิร์ฟเวอร์ไม่มีสิทธิ์เขียน Firestore จึงไม่บันทึกประวัติหรือสถิติของการเรียกผ่าน API
 - คู่มือสำหรับ AI: `public/llms.txt` แก้ API แล้วต้องแก้ไฟล์นี้ด้วย ไฟล์เสียงต้นแบบติดไปกับฟังก์ชันผ่าน `includeFiles` ใน `vercel.json`
 
+## 2.18 ธีมสว่าง/มืด
+- เขียนคลาสสีแบบธีมมืดอย่างเดียว ธีมสว่างสลับค่าตัวแปรสีใน `src/index.css` (`html.light`) ให้เอง
+- ใช้ `bg-panel`, `text-white`, `text-zinc-400` ฯลฯ ห้ามใส่ hex ตรงๆ ยกเว้นตัวหนังสือบนพื้นสีประจำเสียง (`text-[#000]` หรือครอบด้วย `on-color`)
+
 ## 2.2 Rate limit
 - ต่อผู้ใช้ `RATE_LIMIT_PER_MIN` (10) และรวมทั้งเว็บ `GLOBAL_RATE_LIMIT_PER_MIN` (10) ต่อนาที (`src/utils/studioLogic.ts`, `server.ts`, `functions/src/rateLimit.ts`)
 - ติดลิมิตตอบ HTTP 429 + `{ error, retryAfterSec }` + Header `Retry-After` หน้าเว็บนับถอยหลังแล้วเปิดปุ่มให้เองเมื่อครบเวลา

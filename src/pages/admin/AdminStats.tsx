@@ -126,7 +126,7 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
       <section aria-label="อันดับคนใช้เยอะ">
         <div className="flex flex-wrap items-end justify-between gap-4 mb-4">
           <h2 className="text-2xl sm:text-3xl font-bold">{title}</h2>
-          <div className="flex gap-1 p-1 rounded-xl bg-[#131315]" role="radiogroup" aria-label="มุมมอง">
+          <div className="flex gap-1 p-1 rounded-xl bg-panel" role="radiogroup" aria-label="มุมมอง">
             {[
               [false, 'แอดมินดู'],
               [true, 'โพสต์ให้คนดู'],
@@ -158,7 +158,7 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={60}
                 aria-label="หัวข้อบนรูป"
-                className="flex-1 min-w-[200px] h-11 rounded-xl bg-[#131315] px-4 text-[15px]"
+                className="flex-1 min-w-[200px] h-11 rounded-xl bg-panel px-4 text-[15px]"
               />
               <button type="button" onClick={() => void download()} disabled={!ranks.length} className={`${chip(true)} flex items-center gap-2 disabled:opacity-40`}>
                 <ImageDown className="w-5 h-5" /> โหลดรูปไปโพสต์
@@ -173,11 +173,11 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
         </div>
 
         {ranks.length === 0 ? (
-          <p className="rounded-2xl bg-[#131315] p-10 text-center text-zinc-400">ยังไม่มีใครสร้างเสียงในช่วงนี้</p>
+          <p className="rounded-2xl bg-panel p-10 text-center text-zinc-400">ยังไม่มีใครสร้างเสียงในช่วงนี้</p>
         ) : (
           <ol className="space-y-1.5">
             {ranks.slice(0, publicView ? 10 : shown).map((r, i) => (
-              <li key={r.uid} className="relative rounded-xl bg-[#131315] overflow-hidden">
+              <li key={r.uid} className="relative rounded-xl bg-panel overflow-hidden">
                 <span aria-hidden="true" className={`absolute inset-y-0 left-0 ${i === 0 ? 'bg-white/25' : 'bg-white/[0.09]'}`} style={{ width: `${(r.words / maxWords) * 100}%` }} />
                 <div className="relative flex items-center gap-4 px-4 sm:px-5 py-3">
                   <span className="w-9 shrink-0 text-xl font-bold tabular-nums flex items-center justify-center">

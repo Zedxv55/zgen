@@ -26,7 +26,7 @@ export const TokensPage: React.FC<{ user: UserProfile }> = ({ user }) => {
           </p>
           <div className="mt-8 grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(250px,1fr))] items-stretch">
             {plans.items.map((p) => (
-              <article key={p.name} className={`rounded-[28px] p-7 flex flex-col ${p.highlight ? 'bg-white text-black' : 'bg-[#131315]'}`}>
+              <article key={p.name} className={`rounded-[28px] p-7 flex flex-col ${p.highlight ? 'bg-white text-black' : 'bg-panel'}`}>
                 <h3 className="text-2xl font-bold">{p.name}</h3>
                 <p className="mt-3 flex items-baseline gap-2">
                   <span className="text-7xl font-bold tabular-nums leading-none">{p.price.toLocaleString()}</span>

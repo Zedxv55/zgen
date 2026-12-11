@@ -31,7 +31,7 @@ const chip = (on: boolean) =>
     on ? 'bg-zinc-100 text-zinc-950 border-zinc-100 font-medium' : 'border-white/10 text-zinc-300 hover:border-white/25 hover:text-white'
   }`;
 const selectCls =
-  'h-11 rounded-full bg-[#000000] border border-white/10 hover:border-white/25 pl-4 pr-8 text-[15px] text-zinc-200 cursor-pointer focus:outline-none focus-visible:border-brand-400';
+  'h-11 rounded-full bg-black border border-white/10 hover:border-white/25 pl-4 pr-8 text-[15px] text-zinc-200 cursor-pointer focus:outline-none focus-visible:border-brand-400';
 
 export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
   const { tab, onTab, onClose, voices, poolNames, selectedId, favorites } = props;
@@ -96,7 +96,7 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
       onClose={onClose}
       onClick={(e) => e.target === dialog.current && dialog.current?.close()}
       aria-label="เลือกเสียง"
-      className="m-0 sm:m-auto p-0 w-full max-w-none sm:w-[min(1120px,94vw)] h-dvh max-h-none sm:h-[min(820px,90dvh)] sm:rounded-[28px] bg-[#131315] text-zinc-100 backdrop:bg-black/80"
+      className="m-0 sm:m-auto p-0 w-full max-w-none sm:w-[min(1120px,94vw)] h-dvh max-h-none sm:h-[min(820px,90dvh)] sm:rounded-[28px] bg-panel text-zinc-100 backdrop:bg-[#000]/80"
     >
       <div className="h-full flex flex-col">
         <header className="px-4 sm:px-6 pt-4 pb-3 space-y-3 border-b border-white/[0.08]">
@@ -137,7 +137,7 @@ export const VoiceBrowser: React.FC<VoiceBrowserProps> = (props) => {
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="ค้นหาชื่อ น้ำเสียง หรือภาษา"
                     aria-label="ค้นหาเสียง"
-                    className="w-full h-11 bg-[#000000] border border-white/10 focus:border-brand-400/70 focus:outline-none rounded-full pl-10 pr-4 text-base placeholder:text-zinc-500"
+                    className="w-full h-11 bg-black border border-white/10 focus:border-brand-400/70 focus:outline-none rounded-full pl-10 pr-4 text-base placeholder:text-zinc-500"
                   />
                 </div>
                 {tab === 'world' && (

@@ -67,7 +67,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onReuse }) => {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="ค้นหาข้อความหรือเสียง"
             aria-label="ค้นหาประวัติ"
-            className="w-full h-12 rounded-xl bg-[#131315] pl-12 pr-4 text-base placeholder:text-zinc-500"
+            className="w-full h-12 rounded-xl bg-panel pl-12 pr-4 text-base placeholder:text-zinc-500"
           />
         </div>
       </div>
@@ -79,7 +79,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onReuse }) => {
       )}
 
       {!loading && !error && shown.length === 0 && (
-        <div className="rounded-[28px] bg-[#131315] py-16 text-center space-y-5">
+        <div className="rounded-[28px] bg-panel py-16 text-center space-y-5">
           <p className="text-xl">{q ? 'ไม่เจอข้อความนี้' : 'ยังไม่มีเสียงที่สร้าง'}</p>
           {!q && (
             <button type="button" onClick={() => onReuse('')} className="h-14 px-8 rounded-2xl bg-white text-black text-lg font-bold cursor-pointer">
@@ -95,7 +95,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onReuse }) => {
           const left = clip ? Math.ceil((clip.at + history.keepMinutes * 60_000 - now) / 60_000) : 0;
           const url = urls.get(g.id);
           return (
-            <li key={g.id} className="rounded-[24px] bg-[#131315] p-5 sm:p-6 space-y-4">
+            <li key={g.id} className="rounded-[24px] bg-panel p-5 sm:p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[15px] text-zinc-400">

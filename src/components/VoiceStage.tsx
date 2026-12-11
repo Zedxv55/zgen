@@ -27,7 +27,7 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({ voice, state, failed, on
   return (
     <section
       aria-label="เสียงที่เลือก"
-      className="relative rounded-[28px] overflow-hidden text-black transition-colors duration-500"
+      className="relative rounded-[28px] overflow-hidden on-color text-black transition-colors duration-500"
       style={{ backgroundColor: color }}
     >
       <div aria-hidden="true" className="absolute inset-y-0 right-0 w-[62%] items-center justify-end gap-[0.6%] px-6 hidden sm:flex">

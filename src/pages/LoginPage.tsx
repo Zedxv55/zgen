@@ -1,6 +1,7 @@
 import React from 'react';
 import { Loader2, Pause, Play } from 'lucide-react';
 import { CoverTimeline } from '../components/CoverTimeline';
+import { ThemeButton } from '../components/ThemeButton';
 import { Logo } from '../components/Logo';
 import { ALL_VOICE_COUNT } from '../data/voices';
 import { moreThan, type SiteStats } from '../services/siteStats';
@@ -88,6 +89,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, a
           <Logo size={38} />
           <span className="text-2xl font-bold">zgen</span>
         </div>
+        <div className="flex items-center gap-1">
+        <ThemeButton />
         <button
           type="button"
           onClick={onLogin}
@@ -96,6 +99,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, a
         >
           เข้าสู่ระบบ
         </button>
+        </div>
       </header>
 
       <main>
@@ -148,8 +152,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, a
                     onClick={() => preview.toggle(j.id, j.url)}
                     aria-label={`${on ? 'หยุด' : 'ฟัง'}เสียง ${j.voice} สำหรับ${j.job}`}
                     style={{ ['--c' as string]: voiceColor(j.id) }}
-                    className={`w-full px-5 sm:px-10 py-4 sm:py-5 flex items-center justify-between gap-4 text-left cursor-pointer transition-colors duration-200 hover:bg-[var(--c)] hover:text-black focus-visible:bg-[var(--c)] focus-visible:text-black ${
-                      on ? 'bg-[var(--c)] text-black' : ''
+                    className={`w-full px-5 sm:px-10 py-4 sm:py-5 flex items-center justify-between gap-4 text-left cursor-pointer transition-colors duration-200 hover:bg-[var(--c)] hover:text-[#000] focus-visible:bg-[var(--c)] focus-visible:text-[#000] ${
+                      on ? 'bg-[var(--c)] text-[#000]' : ''
                     }`}
                   >
                     <span className="text-[clamp(34px,5.6vw,76px)] font-bold leading-[1.3]">{j.job}</span>

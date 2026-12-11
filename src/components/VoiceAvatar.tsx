@@ -35,7 +35,7 @@ export const PreviewAvatar: React.FC<PreviewAvatarProps> = ({ id, name, state, o
   >
     <VoiceAvatar id={id} size={size} />
     <span
-      className={`absolute inset-0 rounded-[10px] grid place-items-center text-black transition-opacity ${
+      className={`absolute inset-0 rounded-[10px] grid place-items-center text-[#000] transition-opacity ${
         state === 'idle' ? 'opacity-0 group-hover/av:opacity-100 group-focus-visible/av:opacity-100' : 'opacity-100'
       }`}
       style={{ background: voiceColor(id) }}

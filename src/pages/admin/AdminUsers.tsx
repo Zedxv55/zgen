@@ -162,10 +162,10 @@ export const AdminUsers: React.FC<{ onNotice: (m: string) => void; onError: (m: 
             onChange={(e) => setSearch(e.target.value)}
             placeholder="พิมพ์ต้นอีเมลเพื่อค้นหา"
             aria-label="ค้นหาผู้ใช้จากอีเมล"
-            className="w-full h-12 rounded-xl bg-[#131315] pl-12 pr-4 text-base placeholder:text-zinc-500 focus:outline-2 focus:outline-white"
+            className="w-full h-12 rounded-xl bg-panel pl-12 pr-4 text-base placeholder:text-zinc-500 focus:outline-2 focus:outline-white"
           />
         </div>
-        <div className="flex gap-1 p-1 rounded-xl bg-[#131315]">
+        <div className="flex gap-1 p-1 rounded-xl bg-panel">
           {filters.map(([id, label]) => (
             <button
               key={id}
@@ -219,7 +219,7 @@ export const AdminUsers: React.FC<{ onNotice: (m: string) => void; onError: (m: 
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl bg-[#131315]">
+      <div className="overflow-x-auto rounded-2xl bg-panel">
         <table className="w-full text-left text-[15px]">
           <thead className="text-sm text-zinc-400 border-b border-white/10">
             <tr>
@@ -292,7 +292,7 @@ const UserPanel: React.FC<{
       onClose={onClose}
       onClick={(e) => e.target === dialog.current && dialog.current?.close()}
       aria-label={`ผู้ใช้ ${user.email}`}
-      className="m-0 ml-auto h-dvh max-h-none w-full sm:w-[440px] max-w-none bg-[#131315] text-white p-0 backdrop:bg-black/70"
+      className="m-0 ml-auto h-dvh max-h-none w-full sm:w-[440px] max-w-none bg-panel text-white p-0 backdrop:bg-[#000]/70"
     >
       <div className="p-6 space-y-7">
         <div className="flex items-start justify-between gap-3">

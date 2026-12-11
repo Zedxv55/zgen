@@ -115,7 +115,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onRecorded, onErro
   const meetsMin = elapsedSec >= CLONE_MIN_SEC;
 
   return (
-    <div className="bg-[#0A0A0B] border border-white/[0.08] rounded-xl p-4 space-y-3">
+    <div className="bg-panel-low border border-white/[0.08] rounded-xl p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           {!isRecording ? (
@@ -131,7 +131,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onRecorded, onErro
             <button
               type="button"
               onClick={stopRecording}
-              className="px-4 py-2.5 text-sm font-medium bg-red-500 text-white hover:bg-red-400 rounded-lg transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              className="px-4 py-2.5 text-sm font-medium bg-red-500 text-[#fff] hover:bg-red-400 rounded-lg transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
               หยุดอัดเสียง
