@@ -73,10 +73,15 @@ export function countVisit(): void {
 }
 
 /** แอดมิน: ตั้งตัวเลขให้ตรงกับที่นับจริง ไม่แตะยอดคนเข้าชม */
-export async function syncLive(real: { users?: number; clips: number; chars: number; days: Record<string, number> }): Promise<void> {
+export async function syncLive(real: { users: number; counted: boolean; clips: number; chars: number; days: Record<string, number> }): Promise<void> {
   const old = (await getDoc(ref())).data() as Live | undefined;
-  const { users, ...rest } = real;
-  if (!old) return setDoc(ref(), { ...rest, users: users ?? 0, views: 0, viewDays: {} });
+  const { users, counted, ...rest } = real;
+  if (!old) return setDoc(ref(), { ...rest, users, views: 0, viewDays: {} });
   const recent = Object.fromEntries(Object.entries(old.viewDays || {}).filter(([d]) => Date.now() - new Date(d.replace(/-/g, '/')).getTime() < 40 * 86_400_000));
-  await updateDoc(ref(), { ...rest, ...(users === undefined ? {} : { users }), viewDays: recent });
+  await updateDoc(ref(), {
+    ...rest,
+    // เพิ่งนับจริงใช้เลขนั้น ไม่งั้นห้ามทำให้เลขถอยหลัง
+    users: counted ? users : Math.max(users, old.users || 0),
+    viewDays: recent,
+  });
 }

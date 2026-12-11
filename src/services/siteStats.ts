@@ -74,7 +74,7 @@ export async function refreshSiteStats(u: Usage, force = false): Promise<SiteSta
   });
   const chars = totalChars(u);
   // ตั้งตัวเลขสดให้ตรงของจริง เฉพาะเมื่อเพิ่งอ่านมา (ของเก่าจะทำให้ตัวเลขถอยหลัง)
-  const setLive = async (users?: number): Promise<boolean> => {
+  const setLive = async (users: number, counted: boolean): Promise<boolean> => {
     if (Date.now() - u.at > 20_000) return false;
     const liveDays = Object.fromEntries(
       Array.from({ length: DAYS }, (_, i) => {
@@ -83,16 +83,16 @@ export async function refreshSiteStats(u: Usage, force = false): Promise<SiteSta
         return [liveDay(d), perDay.get(dayKey(d)) || 0] as const;
       }).filter(([, n]) => n > 0)
     );
-    return syncLive({ users, clips, chars, days: liveDays }).then(
+    return syncLive({ users, counted, clips, chars, days: liveDays }).then(
       () => false,
       (err) => isPermissionError(err)
     );
   };
-  if (!stale && old.chars === chars && old.clips === clips) return { ...old, liveBlocked: await setLive() };
+  if (!stale && old.chars === chars && old.clips === clips) return { ...old, liveBlocked: await setLive(old.users, false) };
   const users = stale ? (await getCountFromServer(query(collection(db, 'users')))).data().count : old.users;
   const stats: SiteStats = { users, clips, chars, days, at: stale ? Math.floor(Date.now() / 1000) : old.at };
   const updatedBy = JSON.stringify({ u: users, c: clips, d: days, t: stats.at, h: chars });
   if (snap.exists()) await updateDoc(ref, { updatedBy, updatedAt: serverTimestamp() });
   else await setDoc(ref, { allowSignups: true, announcement: '', updatedBy, updatedAt: serverTimestamp() });
-  return { ...stats, liveBlocked: await setLive(stale ? users : undefined) };
+  return { ...stats, liveBlocked: await setLive(users, stale) };
 }

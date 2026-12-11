@@ -107,7 +107,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, a
   const { cover, brand } = useSite();
   const live = useLive();
   // ตัวเลขสดก่อน ถ้ายังไม่มีใช้ตัวเลขที่แอดมินนับไว้
-  const shown: SiteStats | null = live ? { users: live.users, clips: live.clips, chars: live.chars, days: lastDays(live.days), at: Date.now() / 1000 } : stats;
+  const shown: SiteStats | null = live ? { users: live.users || stats?.users || 0, clips: live.clips, chars: live.chars, days: lastDays(live.days), at: Date.now() / 1000 } : stats;
 
   const jobs = cover.jobs.flatMap((j) => {
     const v = ALL_VOICES.find((x) => x.id === j.voice);
