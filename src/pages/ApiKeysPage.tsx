@@ -1,14 +1,18 @@
 import { resolveApiBaseUrl } from '../utils/studioLogic';
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Check, Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
 import {
+  activateApiKeys,
   createUserApiKey,
   deleteUserApiKey,
   fetchUserApiKeys,
   formatThaiDate,
   toggleApiKeyRevoked,
 } from '../services/firestoreService';
+import { isAdminEmail } from '../utils/studioLogic';
 import type { ApiKeyRecord, UserProfile } from '../types/studio';
+
+const RulesHelp = lazy(() => import('./admin/RulesHelp').then((m) => ({ default: m.RulesHelp })));
 
 interface ApiKeysPageProps {
   user: UserProfile;
@@ -23,6 +27,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState<string>('');
   const [error, setError] = useState('');
+  const [inactive, setInactive] = useState(false);
 
   const baseUrl =
     resolveApiBaseUrl(import.meta.env.VITE_FUNCTIONS_BASE_URL as string | undefined) ||
@@ -30,7 +35,11 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
 
   useEffect(() => {
     void fetchUserApiKeys(user.uid)
-      .then(setKeys)
+      .then(async (list) => {
+        setKeys(list);
+        setLoading(false);
+        setInactive(!(await activateApiKeys(list)));
+      })
       .catch((err) => setError(err instanceof Error ? err.message : 'โหลด API Keys ไม่สำเร็จ'))
       .finally(() => setLoading(false));
   }, [user.uid]);
@@ -48,6 +57,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
       setKeys((prev) => [record, ...prev]);
       setNewlyCreatedKey(rawKey);
       setNewKeyName('');
+      setInactive(!(await activateApiKeys([record])));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'สร้าง API Key ไม่สำเร็จ');
     } finally {
@@ -78,6 +88,7 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
   const handleToggleRevoke = async (item: ApiKeyRecord) => {
     try {
       await toggleApiKeyRevoked(item.id, !item.revoked);
+      if (item.revoked) setInactive(!(await activateApiKeys([{ ...item, revoked: false }])));
       setKeys((prev) =>
         prev.map((k) => (k.id === item.id ? { ...k, revoked: !k.revoked } : k))
       );
@@ -86,34 +97,29 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
     }
   };
 
+  const aiPrompt = `ใช้เสียงจาก zgen ให้หน่อย วิธีเรียก API อยู่ที่ ${baseUrl}/llms.txt คีย์คือ ${newlyCreatedKey || 'ใส่คีย์ตรงนี้'}`;
+
   const curlExamples = [
     {
-      id: 'models',
-      title: '1. ดูรายการรุ่นที่เปิดใช้งาน',
-      method: 'GET',
-      path: '/api/models',
-      code: `curl -X GET "${baseUrl}/api/models" \\\n  -H "Authorization: Bearer YOUR_API_KEY"`,
-    },
-    {
       id: 'generate',
-      title: '2. สร้างเสียงพูดจากข้อความ (และโคลนเสียง)',
+      title: '1. สร้างเสียงแล้วบันทึกเป็นไฟล์',
       method: 'POST',
       path: '/api/generate',
-      code: `curl -X POST "${baseUrl}/api/generate" \\\n  -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "model": "zgen-v1",\n    "text": "[excited] สวัสดีครับ ทดสอบเรียกใช้งานผ่าน API",\n    "voice": "default"\n  }'`,
+      code: `curl -X POST "${baseUrl}/api/generate" \\\n  -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"text": "สวัสดีครับ", "voice": "Liam", "format": "audio"}' \\\n  -o voice.mp3`,
+    },
+    {
+      id: 'voices',
+      title: '2. ดูรายชื่อเสียง',
+      method: 'GET',
+      path: '/api/voices',
+      code: `curl "${baseUrl}/api/voices"`,
     },
     {
       id: 'me',
-      title: '3. ตรวจสอบข้อมูลผู้ใช้และยอดโทเค็น',
+      title: '3. เช็กว่าคีย์ใช้ได้ไหม',
       method: 'GET',
       path: '/api/me',
-      code: `curl -X GET "${baseUrl}/api/me" \\\n  -H "Authorization: Bearer YOUR_API_KEY"`,
-    },
-    {
-      id: 'history',
-      title: '4. ดูประวัติการสร้างเสียงล่าสุด',
-      method: 'GET',
-      path: '/api/history',
-      code: `curl -X GET "${baseUrl}/api/history" \\\n  -H "Authorization: Bearer YOUR_API_KEY"`,
+      code: `curl "${baseUrl}/api/me" \\\n  -H "Authorization: Bearer YOUR_API_KEY"`,
     },
   ];
 
@@ -131,6 +137,30 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
           {error}
         </div>
       )}
+
+      {inactive &&
+        (isAdminEmail(user.email) ? (
+          <Suspense fallback={null}>
+            <RulesHelp feature=" API" />
+          </Suspense>
+        ) : (
+          <div role="alert" className="bg-yellow-400 text-black rounded-xl px-4 py-3 text-sm font-medium">
+            API ยังไม่เปิดใช้งาน กรุณาแจ้งแอดมิน
+          </div>
+        ))}
+
+      <div className="bg-white text-black rounded-xl p-5 space-y-3">
+        <p className="font-bold">ให้ AI ใช้เสียงของเว็บ</p>
+        <p className="text-sm">คัดลอกข้อความนี้ไปวางในแชตกับ AI ได้เลย อย่าส่งคีย์ให้คนอื่น</p>
+        <code className="block rounded-lg bg-black/5 px-3 py-2.5 text-xs break-all">{aiPrompt}</code>
+        <button
+          type="button"
+          onClick={() => void handleCopy(aiPrompt, 'ai')}
+          className="h-11 px-5 rounded-lg bg-black text-white text-sm font-medium cursor-pointer"
+        >
+          {copiedCurl === 'ai' ? 'คัดลอกแล้ว' : 'คัดลอกให้ AI'}
+        </button>
+      </div>
 
       {/* Create Key Form */}
       <form
@@ -245,18 +275,13 @@ export const ApiKeysPage: React.FC<ApiKeysPageProps> = ({ user }) => {
         <div className="space-y-1">
           <h2 className="text-base font-semibold text-white">เอกสารการเรียกใช้งาน REST API</h2>
           <p className="text-xs text-zinc-400 leading-relaxed">
-            ทุก Endpoint ยืนยันตัวตนด้วย Header{' '}
-            <code className="text-brand-300">Authorization: Bearer &lt;API_KEY&gt;</code>{' '}
-            และใช้กติกาโทเค็นเดียวกับหน้าเว็บ สำหรับ <code className="text-zinc-200">POST /api/generate</code>{' '}
-            รองรับฟิลด์ <code className="text-zinc-200">model</code>, <code className="text-zinc-200">text</code>,{' '}
-            <code className="text-zinc-200">voice</code>, <code className="text-zinc-200">sharedVoiceId</code>{' '}
-            (เสียงจากคลัง ดูได้ที่ <code className="text-zinc-200">GET /api/voices</code>),{' '}
-            <code className="text-zinc-200">voiceProfileId</code>,{' '}
-            <code className="text-zinc-200">referenceAudioBase64</code>, <code className="text-zinc-200">referenceText</code>{' '}
-            และตอบกลับ <code className="text-zinc-200">{`{ id, audioUrl, chars, cost }`}</code>
+            ใส่คีย์ใน Header <code className="text-brand-300">Authorization: Bearer &lt;API_KEY&gt;</code>{' '}
+            เลือกเสียงด้วยชื่อหรือ id ใน <code className="text-zinc-200">voice</code> ถ้าใส่{' '}
+            <code className="text-zinc-200">format: "audio"</code> จะได้ไฟล์เสียง ถ้าไม่ใส่จะได้ JSON ที่มี{' '}
+            <code className="text-zinc-200">audioBase64</code>
           </p>
           <p className="text-xs text-zinc-400 leading-relaxed">
-            ลิมิต: ต่อบัญชี 10 ครั้ง/นาที และรวมทั้งเว็บ 10 ครั้ง/นาที ถ้าติดลิมิตจะได้{' '}
+            ลิมิต: คนละ 10 ครั้ง/นาที (zgen v1 รวมทั้งเว็บ 10 ครั้ง/นาที) ครั้งละไม่เกิน 2,000 ตัวอักษร ถ้าติดลิมิตจะได้{' '}
             <code className="text-brand-300">HTTP 429</code> พร้อม{' '}
             <code className="text-zinc-200">{`{ error, retryAfterSec }`}</code> และ Header{' '}
             <code className="text-zinc-200">Retry-After</code> ให้รอตามจำนวนวินาทีนั้นแล้วค่อยส่งใหม่

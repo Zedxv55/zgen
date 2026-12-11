@@ -24,6 +24,8 @@ import {
   shouldRetryOpenRouterResponse,
   translateOpenRouterErrorToThai,
 } from '../src/utils/studioLogic.js';
+import { API_KEY_PATTERN, checkApiKey } from './apiKeys.js';
+import { API_VOICES, builtinReference, findApiVoice } from './apiVoices.js';
 import { freeVoicePreview, isFreeVoice, prepareFreeText, synthesizeFree } from './freeTts.js';
 import { DEFAULT_ENGINES, ENGINE_FREE, isValidEngine, openEngine, resolveVersion, sealEngine, type VersionDoc } from './versions.js';
 
@@ -33,6 +35,7 @@ const OPENROUTER_SPEECH_URL = 'https://openrouter.ai/api/v1/audio/speech';
 
 // firebase-applet-config.json (import ตรงๆ เพื่อให้ Vercel รวมไฟล์นี้ไปด้วย)
 const firebaseConfig: { projectId: string; firestoreDatabaseId?: string } = firebaseConfigJson;
+const FIRESTORE_DOCS = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId || '(default)'}/documents`;
 
 
 // In-memory rate limit tracking for preview server (10 req/min/user)
@@ -148,7 +151,7 @@ async function callOpenRouterTTS(params: {
 
 async function verifyBearerToken(authHeader?: string): Promise<
   | { type: 'firebase'; uid: string; email: string; emailVerified: boolean; idToken: string }
-  | { type: 'apiKey'; keyHash: string; rawKey: string }
+  | { type: 'apiKey'; keyHash: string }
   | null
 > {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
@@ -156,8 +159,8 @@ async function verifyBearerToken(authHeader?: string): Promise<
   if (!token) return null;
 
   if (token.startsWith('sk_studio_')) {
-    const keyHash = crypto.createHash('sha256').update(token).digest('hex');
-    return { type: 'apiKey', keyHash, rawKey: token };
+    if (!API_KEY_PATTERN.test(token)) return null;
+    return { type: 'apiKey', keyHash: crypto.createHash('sha256').update(token).digest('hex') };
   }
 
   try {
@@ -174,16 +177,29 @@ async function verifyBearerToken(authHeader?: string): Promise<
   }
 }
 
-// Helper to query Firestore REST API using caller's Firebase ID Token (respects firestore.rules!)
-async function firestoreRestGetDoc(collectionPath: string, docId: string, idToken: string) {
-  const projectId = firebaseConfig.projectId;
-  const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
-  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/${collectionPath}/${docId}`;
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${idToken}` },
+// อ่าน Firestore ด้วยสิทธิ์ของผู้เรียก (ไม่ส่ง idToken = สิทธิ์คนทั่วไป) ตาม firestore.rules
+async function firestoreRestGetDoc(collectionPath: string, docId: string, idToken?: string) {
+  const res = await fetch(`${FIRESTORE_DOCS}/${collectionPath}/${docId}`, {
+    headers: idToken ? { Authorization: `Bearer ${idToken}` } : {},
   });
   if (!res.ok) return null;
   return res.json();
+}
+
+/** ตรวจ API Key ถ้าใช้ไม่ได้จะตอบ error ให้เลยแล้วคืน null */
+async function apiKeyUid(keyHash: string, res: express.Response): Promise<string | null> {
+  const check = await checkApiKey(keyHash, FIRESTORE_DOCS);
+  if (check.ok === true) return check.uid;
+  res.status(check.status).json({ error: check.error });
+  return null;
+}
+
+/** รุ่นที่เปิดอยู่ สำหรับผู้เรียกด้วย API Key (กฎเปิดให้อ่านเฉพาะ zgen-* ที่เปิดใช้) */
+async function fetchPublicVersions(): Promise<VersionDoc[]> {
+  const docs = await Promise.all(
+    Object.keys(DEFAULT_ENGINES).map((id) => firestoreRestGetDoc('models', id).then(parseFirestoreDoc).catch(() => null))
+  );
+  return docs.filter((d) => Boolean(d?.id)) as unknown as VersionDoc[];
 }
 
 function fromFirestoreValue(val: Record<string, unknown>): unknown {
@@ -309,7 +325,8 @@ export function createApiApp() {
     }
 
     // บอกเฉพาะข้อมูลที่ผู้ใช้ควรเห็น ไม่บอกเครื่องเสียงจริง
-    const docs = authResult.type === 'firebase' ? await fetchEnabledModelDocs(authResult.idToken) : [];
+    if (authResult.type === 'apiKey' && !(await apiKeyUid(authResult.keyHash, res))) return;
+    const docs = authResult.type === 'firebase' ? await fetchEnabledModelDocs(authResult.idToken) : await fetchPublicVersions();
     const ids = docs.some((d) => d.id.startsWith('zgen-'))
       ? docs.filter((d) => d.id.startsWith('zgen-')).map((d) => d.id)
       : Object.keys(DEFAULT_ENGINES);
@@ -318,6 +335,11 @@ export function createApiApp() {
       return v ? [{ id, displayName: v.displayName, maxChars: v.maxChars, costPerChar: v.costPerChar }] : [];
     });
     res.json({ models });
+  });
+
+  // GET /api/voices — เสียงที่เรียกผ่าน API ได้
+  app.get('/api/voices', (_req, res) => {
+    res.json({ voices: API_VOICES });
   });
 
   // GET /api/voice-preview/:id — เสียงตัวอย่างของ zgen free (แคชที่ CDN ได้นาน)
@@ -380,9 +402,8 @@ export function createApiApp() {
       return;
     }
     if (authResult.type === 'apiKey') {
-      res.status(501).json({
-        error: 'การเรียกด้วย API Key โดยตรงสำหรับ /api/me ต้องใช้งานผ่าน Firebase Cloud Functions ที่ deploy แล้ว (ดูคู่มือใน README.md)',
-      });
+      const uid = await apiKeyUid(authResult.keyHash, res);
+      if (uid) res.json({ user: { uid }, keyActive: true });
       return;
     }
     const docJson = await firestoreRestGetDoc('users', authResult.uid, authResult.idToken);
@@ -402,9 +423,7 @@ export function createApiApp() {
       return;
     }
     if (authResult.type === 'apiKey') {
-      res.status(501).json({
-        error: 'การเรียกด้วย API Key โดยตรงสำหรับ /api/history ต้องใช้งานผ่าน Firebase Cloud Functions ที่ deploy แล้ว',
-      });
+      res.status(400).json({ error: 'ดูประวัติได้บนหน้าเว็บเท่านั้น เสียงที่สร้างผ่าน API จะไม่ถูกเก็บไว้' });
       return;
     }
 
@@ -448,20 +467,25 @@ export function createApiApp() {
       return;
     }
 
+    const viaKey = authResult.type === 'apiKey';
+    let uid: string;
+    let idToken: string | undefined;
     if (authResult.type === 'apiKey') {
-      res.status(501).json({
-        error: 'การใช้ API Key ภายนอก (sk_studio_...) รองรับเต็มรูปแบบบน Firebase Cloud Functions ที่ deploy แล้ว โปรดตั้งค่า VITE_FUNCTIONS_BASE_URL หรือเรียก Endpoint ของ Cloud Functions',
-      });
-      return;
+      const keyUid = await apiKeyUid(authResult.keyHash, res);
+      if (!keyUid) return;
+      uid = keyUid;
+    } else {
+      if (!authResult.emailVerified) {
+        res.status(403).json({ error: 'กรุณายืนยันอีเมลก่อนใช้งาน' });
+        return;
+      }
+      uid = authResult.uid;
+      idToken = authResult.idToken;
     }
 
-    if (!authResult.emailVerified) {
-      res.status(403).json({ error: 'กรุณายืนยันอีเมลก่อนใช้งาน' });
-      return;
-    }
-
-    const { modelId, model, text, voice, referenceAudioBase64, referenceText, isAdminTest, speed, pitch } = req.body || {};
-    const isAdmin = isAdminEmail(authResult.email);
+    const { modelId, model, text, isAdminTest, speed, pitch, format } = req.body || {};
+    let { voice, referenceAudioBase64, referenceText } = req.body || {};
+    const isAdmin = authResult.type === 'firebase' && isAdminEmail(authResult.email);
 
     if (typeof text !== 'string' || !text.trim()) {
       res.status(400).json({ error: 'กรุณาพิมพ์ข้อความที่ต้องการสร้างเสียง' });
@@ -473,10 +497,35 @@ export function createApiApp() {
     }
 
     // รุ่นที่ขอ กับข้อมูลผู้ใช้ (อ่านด้วยสิทธิ์ของผู้ใช้เอง)
-    const targetModelKey = String(modelId || model || 'zgen-v1');
+    const askedModel = String(modelId || model || '').trim().toLowerCase().replace(/\s+/g, '-');
+    let targetModelKey = askedModel || 'zgen-v1';
+    if (viaKey && !referenceAudioBase64) {
+      // เรียกผ่าน API: ระบุเสียงด้วยชื่อหรือ id แล้วระบบเลือกรุ่นและไฟล์เสียงต้นแบบให้
+      const found = findApiVoice(voice, askedModel || undefined);
+      if (!found) {
+        res.status(400).json({ error: 'ไม่พบเสียงหรือรุ่นนี้ ดูรายชื่อได้ที่ GET /api/voices' });
+        return;
+      }
+      targetModelKey = found.model;
+      if (found.model === 'zgen-v1') {
+        const ref = await builtinReference(found.id).catch((e) => {
+          console.error(`[generate] ${e}`);
+          return null;
+        });
+        if (!ref) {
+          res.status(500).json({ error: 'โหลดเสียงนี้ไม่สำเร็จ กรุณาเลือกเสียงอื่น' });
+          return;
+        }
+        referenceAudioBase64 = ref.audio;
+        referenceText = ref.text;
+        voice = undefined;
+      } else {
+        voice = found.id;
+      }
+    }
     const [docs, userDocJson] = await Promise.all([
-      fetchEnabledModelDocs(authResult.idToken),
-      firestoreRestGetDoc('users', authResult.uid, authResult.idToken),
+      idToken ? fetchEnabledModelDocs(idToken) : fetchPublicVersions(),
+      idToken ? firestoreRestGetDoc('users', uid, idToken) : null,
     ]);
     const userDoc = parseFirestoreDoc(userDocJson);
     if (userDoc?.disabled === true) {
@@ -486,7 +535,7 @@ export function createApiApp() {
     let version = resolveVersion(targetModelKey, docs, modelSecret());
     if (!version && isAdminTest) {
       // แอดมินทดสอบรุ่นที่ปิดอยู่ได้
-      const d = parseFirestoreDoc(await firestoreRestGetDoc('models', targetModelKey, authResult.idToken));
+      const d = parseFirestoreDoc(await firestoreRestGetDoc('models', targetModelKey, idToken));
       if (d) version = resolveVersion(targetModelKey, [d as unknown as VersionDoc], modelSecret());
     }
     if (!version) {
@@ -499,7 +548,7 @@ export function createApiApp() {
     const now = Date.now();
     const buckets = free ? freeUserBuckets : userRateLimitBuckets;
     const globalLimit = free ? FREE_GLOBAL_RATE_LIMIT_PER_MIN : GLOBAL_RATE_LIMIT_PER_MIN;
-    const userCheck = checkSlidingWindowRateLimit(buckets.get(authResult.uid) || [], now);
+    const userCheck = checkSlidingWindowRateLimit(buckets.get(uid) || [], now);
     const globalCheck = checkSlidingWindowRateLimit(free ? freeGlobalBucket : globalRateLimitBucket, now, globalLimit);
     if (!userCheck.allowed || !globalCheck.allowed) {
       const scope = !userCheck.allowed ? 'user' : 'global';
@@ -508,7 +557,7 @@ export function createApiApp() {
       res.status(429).json({ error: rateLimitMessageThai(scope, retryAfterSec, globalLimit), retryAfterSec, scope });
       return;
     }
-    buckets.set(authResult.uid, userCheck.updatedTimestamps);
+    buckets.set(uid, userCheck.updatedTimestamps);
     if (free) freeGlobalBucket = globalCheck.updatedTimestamps;
     else globalRateLimitBucket = globalCheck.updatedTimestamps;
 
@@ -566,6 +615,11 @@ export function createApiApp() {
             speed: safeSpeed,
           });
 
+      if (format === 'audio') {
+        res.setHeader('Content-Type', mimeType);
+        res.end(buffer);
+        return;
+      }
       res.json({
         id: `gen_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`,
         audioBase64: buffer.toString('base64'),

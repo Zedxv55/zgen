@@ -259,11 +259,419 @@ function checkSlidingWindowRateLimit(timestamps, nowMs, limit = RATE_LIMIT_PER_M
   return { allowed: true, updatedTimestamps: [...recent, nowMs], retryAfterSec: 0 };
 }
 
+// server/apiKeys.ts
+var API_KEY_PATTERN = /^sk_studio_[a-f0-9]{48}$/;
+var CACHE_MS = 3e4;
+var cache = /* @__PURE__ */ new Map();
+async function checkApiKey(keyHash, docsUrl, fetcher = fetch, now = Date.now()) {
+  const hit = cache.get(keyHash);
+  if (hit && hit.until > now) return { ok: true, uid: hit.uid };
+  cache.delete(keyHash);
+  const down = { ok: false, status: 503, error: "\u0E15\u0E23\u0E27\u0E08\u0E04\u0E35\u0E22\u0E4C\u0E44\u0E21\u0E48\u0E2A\u0E33\u0E40\u0E23\u0E47\u0E08\u0E0A\u0E31\u0E48\u0E27\u0E04\u0E23\u0E32\u0E27 \u0E01\u0E23\u0E38\u0E13\u0E32\u0E25\u0E2D\u0E07\u0E43\u0E2B\u0E21\u0E48\u0E2D\u0E35\u0E01\u0E04\u0E23\u0E31\u0E49\u0E07" };
+  let res;
+  try {
+    res = await fetcher(`${docsUrl}/keyLookup/${keyHash}`);
+  } catch {
+    return down;
+  }
+  if (res.status === 429 || res.status >= 500) return down;
+  const uid = res.ok ? (await res.json()).fields?.uid?.stringValue : void 0;
+  if (!uid) {
+    return {
+      ok: false,
+      status: 401,
+      error: "\u0E04\u0E35\u0E22\u0E4C\u0E19\u0E35\u0E49\u0E43\u0E0A\u0E49\u0E44\u0E21\u0E48\u0E44\u0E14\u0E49 \u0E2D\u0E32\u0E08\u0E16\u0E39\u0E01\u0E25\u0E1A \u0E16\u0E39\u0E01\u0E23\u0E30\u0E07\u0E31\u0E1A \u0E2B\u0E23\u0E37\u0E2D\u0E22\u0E31\u0E07\u0E44\u0E21\u0E48\u0E40\u0E1B\u0E34\u0E14\u0E43\u0E0A\u0E49\u0E07\u0E32\u0E19 \u0E43\u0E2B\u0E49\u0E40\u0E08\u0E49\u0E32\u0E02\u0E2D\u0E07\u0E04\u0E35\u0E22\u0E4C\u0E25\u0E47\u0E2D\u0E01\u0E2D\u0E34\u0E19\u0E41\u0E25\u0E49\u0E27\u0E40\u0E1B\u0E34\u0E14\u0E2B\u0E19\u0E49\u0E32 /developers \u0E1A\u0E19\u0E40\u0E27\u0E47\u0E1A 1 \u0E04\u0E23\u0E31\u0E49\u0E07 \u0E08\u0E32\u0E01\u0E19\u0E31\u0E49\u0E19\u0E25\u0E2D\u0E07\u0E43\u0E2B\u0E21\u0E48"
+    };
+  }
+  if (cache.size > 5e3) cache.clear();
+  cache.set(keyHash, { uid, until: now + CACHE_MS });
+  return { ok: true, uid };
+}
+
+// server/apiVoices.ts
+import fs from "fs/promises";
+import path from "path";
+
+// src/data/freeVoices.json
+var freeVoices_default = [
+  { id: "th-01", name: "\u0E18\u0E35\u0E23\u0E4C", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["general", "education"], desc: "\u0E2A\u0E38\u0E20\u0E32\u0E1E \u0E1F\u0E31\u0E07\u0E2A\u0E1A\u0E32\u0E22 \u0E43\u0E0A\u0E49\u0E44\u0E14\u0E49\u0E17\u0E38\u0E01\u0E07\u0E32\u0E19", thai: true },
+  { id: "th-02", name: "\u0E13\u0E34\u0E0A\u0E32", gender: "f", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["news"], desc: "\u0E01\u0E23\u0E30\u0E0A\u0E31\u0E1A \u0E41\u0E1A\u0E1A\u0E1C\u0E39\u0E49\u0E1B\u0E23\u0E30\u0E01\u0E32\u0E28\u0E02\u0E48\u0E32\u0E27", thai: true },
+  { id: "th-03", name: "\u0E01\u0E27\u0E34\u0E19", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["news"], desc: "\u0E2B\u0E19\u0E31\u0E01\u0E41\u0E19\u0E48\u0E19 \u0E41\u0E1A\u0E1A\u0E2D\u0E48\u0E32\u0E19\u0E02\u0E48\u0E32\u0E27", thai: true },
+  { id: "th-04", name: "\u0E25\u0E25\u0E34\u0E19", gender: "f", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["story"], desc: "\u0E0A\u0E49\u0E32 \u0E25\u0E30\u0E21\u0E38\u0E19 \u0E40\u0E25\u0E48\u0E32\u0E19\u0E34\u0E17\u0E32\u0E19", thai: true },
+  { id: "th-05", name: "\u0E1B\u0E01\u0E23\u0E13\u0E4C", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["story"], desc: "\u0E17\u0E38\u0E49\u0E21 \u0E0A\u0E49\u0E32 \u0E40\u0E25\u0E48\u0E32\u0E40\u0E23\u0E37\u0E48\u0E2D\u0E07\u0E25\u0E36\u0E01\u0E25\u0E31\u0E1A", thai: true },
+  { id: "th-06", name: "\u0E43\u0E1A\u0E40\u0E1F\u0E34\u0E23\u0E4C\u0E19", gender: "f", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["social", "ads"], desc: "\u0E2A\u0E14\u0E43\u0E2A \u0E40\u0E23\u0E47\u0E27 \u0E2A\u0E33\u0E2B\u0E23\u0E31\u0E1A\u0E04\u0E25\u0E34\u0E1B\u0E2A\u0E31\u0E49\u0E19", thai: true },
+  { id: "th-07", name: "\u0E40\u0E08\u0E15\u0E19\u0E4C", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["social", "ads"], desc: "\u0E04\u0E36\u0E01\u0E04\u0E31\u0E01 \u0E2A\u0E33\u0E2B\u0E23\u0E31\u0E1A\u0E04\u0E25\u0E34\u0E1B\u0E2A\u0E31\u0E49\u0E19", thai: true },
+  { id: "th-08", name: "\u0E21\u0E30\u0E25\u0E34", gender: "f", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["character"], desc: "\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E40\u0E25\u0E47\u0E01 \u0E41\u0E1A\u0E1A\u0E40\u0E14\u0E47\u0E01\u0E43\u0E19\u0E01\u0E32\u0E23\u0E4C\u0E15\u0E39\u0E19", thai: true },
+  { id: "th-09", name: "\u0E01\u0E49\u0E2D\u0E07", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["character"], desc: "\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E15\u0E48\u0E33 \u0E41\u0E1A\u0E1A\u0E22\u0E31\u0E01\u0E29\u0E4C\u0E2B\u0E23\u0E37\u0E2D\u0E15\u0E31\u0E27\u0E23\u0E49\u0E32\u0E22", thai: true },
+  { id: "th-10", name: "\u0E04\u0E23\u0E39\u0E41\u0E1E\u0E23", gender: "f", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["education"], desc: "\u0E08\u0E31\u0E07\u0E2B\u0E27\u0E30\u0E0A\u0E49\u0E32\u0E25\u0E07 \u0E40\u0E2B\u0E21\u0E32\u0E30\u0E01\u0E31\u0E1A\u0E01\u0E32\u0E23\u0E2A\u0E2D\u0E19", thai: true },
+  { id: "th-11", name: "\u0E04\u0E23\u0E39\u0E20\u0E39\u0E21\u0E34", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["education"], desc: "\u0E08\u0E31\u0E07\u0E2B\u0E27\u0E30\u0E0A\u0E49\u0E32\u0E25\u0E07 \u0E40\u0E2B\u0E21\u0E32\u0E30\u0E01\u0E31\u0E1A\u0E01\u0E32\u0E23\u0E2A\u0E2D\u0E19", thai: true },
+  { id: "th-12", name: "\u0E40\u0E2D\u0E27\u0E32", gender: "f", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["general", "social"], desc: "\u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "th-13", name: "\u0E40\u0E2D\u0E47\u0E21\u0E21\u0E48\u0E32", gender: "f", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["general", "education"], desc: "\u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "th-14", name: "\u0E17\u0E32\u0E25\u0E34\u0E15\u0E32", gender: "f", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["general", "social"], desc: "\u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "th-15", name: "\u0E27\u0E34\u0E25\u0E40\u0E25\u0E35\u0E22\u0E21", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["general"], desc: "\u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "th-16", name: "\u0E44\u0E1A\u0E23\u0E2D\u0E31\u0E19", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["general", "social"], desc: "\u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "th-17", name: "\u0E41\u0E2D\u0E19\u0E14\u0E23\u0E39\u0E27\u0E4C", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["general", "education"], desc: "\u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "th-18", name: "\u0E08\u0E39\u0E40\u0E0B\u0E1B\u0E40\u0E1B", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["general"], desc: "\u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "th-19", name: "\u0E2E\u0E22\u0E2D\u0E19\u0E0B\u0E39", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["general"], desc: "\u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "th-20", name: "\u0E40\u0E2D\u0E27\u0E32 \u0E40\u0E25\u0E48\u0E32\u0E40\u0E23\u0E37\u0E48\u0E2D\u0E07", gender: "f", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["story"], desc: "\u0E40\u0E25\u0E48\u0E32\u0E40\u0E23\u0E37\u0E48\u0E2D\u0E07\u0E0A\u0E49\u0E32\u0E46 \u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "th-21", name: "\u0E44\u0E1A\u0E23\u0E2D\u0E31\u0E19 \u0E40\u0E25\u0E48\u0E32\u0E40\u0E23\u0E37\u0E48\u0E2D\u0E07", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["story"], desc: "\u0E40\u0E25\u0E48\u0E32\u0E40\u0E23\u0E37\u0E48\u0E2D\u0E07\u0E0A\u0E49\u0E32\u0E46 \u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "th-22", name: "\u0E40\u0E2D\u0E47\u0E21\u0E21\u0E48\u0E32 \u0E42\u0E06\u0E29\u0E13\u0E32", gender: "f", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["ads"], desc: "\u0E01\u0E23\u0E30\u0E09\u0E31\u0E1A\u0E01\u0E23\u0E30\u0E40\u0E09\u0E07 \u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "th-23", name: "\u0E41\u0E2D\u0E19\u0E14\u0E23\u0E39\u0E27\u0E4C \u0E42\u0E06\u0E29\u0E13\u0E32", gender: "m", lang: "th", langName: "\u0E44\u0E17\u0E22", region: "", cats: ["ads"], desc: "\u0E01\u0E23\u0E30\u0E09\u0E31\u0E1A\u0E01\u0E23\u0E30\u0E40\u0E09\u0E07 \u0E2A\u0E33\u0E40\u0E19\u0E35\u0E22\u0E07\u0E15\u0E48\u0E32\u0E07\u0E0A\u0E32\u0E15\u0E34 \u0E1E\u0E39\u0E14\u0E44\u0E14\u0E49\u0E2B\u0E25\u0E32\u0E22\u0E20\u0E32\u0E29\u0E32", thai: true },
+  { id: "w-af-za-adri", name: "Adri", gender: "f", lang: "af", langName: "\u0E41\u0E2D\u0E1F\u0E23\u0E34\u0E01\u0E32\u0E19\u0E2A\u0E4C", region: "\u0E41\u0E2D\u0E1F\u0E23\u0E34\u0E01\u0E32\u0E43\u0E15\u0E49", cats: ["general"], desc: "", thai: false },
+  { id: "w-af-za-willem", name: "Willem", gender: "m", lang: "af", langName: "\u0E41\u0E2D\u0E1F\u0E23\u0E34\u0E01\u0E32\u0E19\u0E2A\u0E4C", region: "\u0E41\u0E2D\u0E1F\u0E23\u0E34\u0E01\u0E32\u0E43\u0E15\u0E49", cats: ["general"], desc: "", thai: false },
+  { id: "w-sq-al-anila", name: "Anila", gender: "f", lang: "sq", langName: "\u0E41\u0E2D\u0E25\u0E40\u0E1A\u0E40\u0E19\u0E35\u0E22", region: "\u0E41\u0E2D\u0E25\u0E40\u0E1A\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-sq-al-ilir", name: "Ilir", gender: "m", lang: "sq", langName: "\u0E41\u0E2D\u0E25\u0E40\u0E1A\u0E40\u0E19\u0E35\u0E22", region: "\u0E41\u0E2D\u0E25\u0E40\u0E1A\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-am-et-ameha", name: "Ameha", gender: "m", lang: "am", langName: "\u0E2D\u0E31\u0E21\u0E2E\u0E32\u0E23\u0E32", region: "\u0E40\u0E2D\u0E18\u0E34\u0E42\u0E2D\u0E40\u0E1B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-am-et-mekdes", name: "Mekdes", gender: "f", lang: "am", langName: "\u0E2D\u0E31\u0E21\u0E2E\u0E32\u0E23\u0E32", region: "\u0E40\u0E2D\u0E18\u0E34\u0E42\u0E2D\u0E40\u0E1B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-dz-amina", name: "Amina", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E41\u0E2D\u0E25\u0E08\u0E35\u0E40\u0E23\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-dz-ismael", name: "Ismael", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E41\u0E2D\u0E25\u0E08\u0E35\u0E40\u0E23\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-bh-ali", name: "Ali", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E1A\u0E32\u0E2B\u0E4C\u0E40\u0E23\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-bh-laila", name: "Laila", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E1A\u0E32\u0E2B\u0E4C\u0E40\u0E23\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-eg-salma", name: "Salma", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E2D\u0E35\u0E22\u0E34\u0E1B\u0E15\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-eg-shakir", name: "Shakir", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E2D\u0E35\u0E22\u0E34\u0E1B\u0E15\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-iq-bassel", name: "Bassel", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E2D\u0E34\u0E23\u0E31\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-iq-rana", name: "Rana", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E2D\u0E34\u0E23\u0E31\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-jo-sana", name: "Sana", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E08\u0E2D\u0E23\u0E4C\u0E41\u0E14\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-jo-taim", name: "Taim", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E08\u0E2D\u0E23\u0E4C\u0E41\u0E14\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-kw-fahed", name: "Fahed", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E04\u0E39\u0E40\u0E27\u0E15", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-kw-noura", name: "Noura", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E04\u0E39\u0E40\u0E27\u0E15", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-lb-layla", name: "Layla", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E40\u0E25\u0E1A\u0E32\u0E19\u0E2D\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-lb-rami", name: "Rami", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E40\u0E25\u0E1A\u0E32\u0E19\u0E2D\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-ly-iman", name: "Iman", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E25\u0E34\u0E40\u0E1A\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-ly-omar", name: "Omar", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E25\u0E34\u0E40\u0E1A\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-ma-jamal", name: "Jamal", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E42\u0E21\u0E23\u0E47\u0E2D\u0E01\u0E42\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-ma-mouna", name: "Mouna", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E42\u0E21\u0E23\u0E47\u0E2D\u0E01\u0E42\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-om-abdullah", name: "Abdullah", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E42\u0E2D\u0E21\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-om-aysha", name: "Aysha", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E42\u0E2D\u0E21\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-qa-amal", name: "Amal", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E01\u0E32\u0E15\u0E32\u0E23\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-qa-moaz", name: "Moaz", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E01\u0E32\u0E15\u0E32\u0E23\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-sa-hamed", name: "Hamed", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E0B\u0E32\u0E2D\u0E38\u0E14\u0E35\u0E2D\u0E32\u0E23\u0E30\u0E40\u0E1A\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-sa-zariyah", name: "Zariyah", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E0B\u0E32\u0E2D\u0E38\u0E14\u0E35\u0E2D\u0E32\u0E23\u0E30\u0E40\u0E1A\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-sy-amany", name: "Amany", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E0B\u0E35\u0E40\u0E23\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-sy-laith", name: "Laith", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E0B\u0E35\u0E40\u0E23\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-tn-hedi", name: "Hedi", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E15\u0E39\u0E19\u0E34\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-tn-reem", name: "Reem", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E15\u0E39\u0E19\u0E34\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-ae-fatima", name: "Fatima", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A\u0E40\u0E2D\u0E21\u0E34\u0E40\u0E23\u0E15\u0E2A\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-ae-hamdan", name: "Hamdan", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A\u0E40\u0E2D\u0E21\u0E34\u0E40\u0E23\u0E15\u0E2A\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-ye-maryam", name: "Maryam", gender: "f", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E40\u0E22\u0E40\u0E21\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ar-ye-saleh", name: "Saleh", gender: "m", lang: "ar", langName: "\u0E2D\u0E32\u0E2B\u0E23\u0E31\u0E1A", region: "\u0E40\u0E22\u0E40\u0E21\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-az-az-babek", name: "Babek", gender: "m", lang: "az", langName: "\u0E2D\u0E32\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E44\u0E1A\u0E08\u0E32\u0E19", region: "\u0E2D\u0E32\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E44\u0E1A\u0E08\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-az-az-banu", name: "Banu", gender: "f", lang: "az", langName: "\u0E2D\u0E32\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E44\u0E1A\u0E08\u0E32\u0E19", region: "\u0E2D\u0E32\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E44\u0E1A\u0E08\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-bn-bd-nabanita", name: "Nabanita", gender: "f", lang: "bn", langName: "\u0E1A\u0E31\u0E07\u0E01\u0E25\u0E32", region: "\u0E1A\u0E31\u0E07\u0E01\u0E25\u0E32\u0E40\u0E17\u0E28", cats: ["general"], desc: "", thai: false },
+  { id: "w-bn-bd-pradeep", name: "Pradeep", gender: "m", lang: "bn", langName: "\u0E1A\u0E31\u0E07\u0E01\u0E25\u0E32", region: "\u0E1A\u0E31\u0E07\u0E01\u0E25\u0E32\u0E40\u0E17\u0E28", cats: ["general"], desc: "", thai: false },
+  { id: "w-bn-in-bashkar", name: "Bashkar", gender: "m", lang: "bn", langName: "\u0E1A\u0E31\u0E07\u0E01\u0E25\u0E32", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-bn-in-tanishaa", name: "Tanishaa", gender: "f", lang: "bn", langName: "\u0E1A\u0E31\u0E07\u0E01\u0E25\u0E32", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-bs-ba-vesna", name: "Vesna", gender: "f", lang: "bs", langName: "\u0E1A\u0E2D\u0E2A\u0E40\u0E19\u0E35\u0E22", region: "\u0E1A\u0E2D\u0E2A\u0E40\u0E19\u0E35\u0E22\u0E41\u0E25\u0E30\u0E40\u0E2E\u0E2D\u0E23\u0E4C\u0E40\u0E0B\u0E42\u0E01\u0E27\u0E35\u0E19\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-bs-ba-goran", name: "Goran", gender: "m", lang: "bs", langName: "\u0E1A\u0E2D\u0E2A\u0E40\u0E19\u0E35\u0E22", region: "\u0E1A\u0E2D\u0E2A\u0E40\u0E19\u0E35\u0E22\u0E41\u0E25\u0E30\u0E40\u0E2E\u0E2D\u0E23\u0E4C\u0E40\u0E0B\u0E42\u0E01\u0E27\u0E35\u0E19\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-bg-bg-borislav", name: "Borislav", gender: "m", lang: "bg", langName: "\u0E1A\u0E31\u0E25\u0E41\u0E01\u0E40\u0E23\u0E35\u0E22", region: "\u0E1A\u0E31\u0E25\u0E41\u0E01\u0E40\u0E23\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-bg-bg-kalina", name: "Kalina", gender: "f", lang: "bg", langName: "\u0E1A\u0E31\u0E25\u0E41\u0E01\u0E40\u0E23\u0E35\u0E22", region: "\u0E1A\u0E31\u0E25\u0E41\u0E01\u0E40\u0E23\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-my-mm-nilar", name: "Nilar", gender: "f", lang: "my", langName: "\u0E1E\u0E21\u0E48\u0E32", region: "\u0E40\u0E21\u0E35\u0E22\u0E19\u0E21\u0E32 (\u0E1E\u0E21\u0E48\u0E32)", cats: ["general"], desc: "", thai: false },
+  { id: "w-my-mm-thiha", name: "Thiha", gender: "m", lang: "my", langName: "\u0E1E\u0E21\u0E48\u0E32", region: "\u0E40\u0E21\u0E35\u0E22\u0E19\u0E21\u0E32 (\u0E1E\u0E21\u0E48\u0E32)", cats: ["general"], desc: "", thai: false },
+  { id: "w-ca-es-enric", name: "Enric", gender: "m", lang: "ca", langName: "\u0E04\u0E32\u0E15\u0E32\u0E25\u0E31\u0E19", region: "\u0E2A\u0E40\u0E1B\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ca-es-joana", name: "Joana", gender: "f", lang: "ca", langName: "\u0E04\u0E32\u0E15\u0E32\u0E25\u0E31\u0E19", region: "\u0E2A\u0E40\u0E1B\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-zh-hk-hiugaai", name: "HiuGaai", gender: "f", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E40\u0E02\u0E15\u0E1B\u0E01\u0E04\u0E23\u0E2D\u0E07\u0E1E\u0E34\u0E40\u0E28\u0E29\u0E2E\u0E48\u0E2D\u0E07\u0E01\u0E07\u0E41\u0E2B\u0E48\u0E07\u0E2A\u0E32\u0E18\u0E32\u0E23\u0E13\u0E23\u0E31\u0E10\u0E1B\u0E23\u0E30\u0E0A\u0E32\u0E0A\u0E19\u0E08\u0E35\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-zh-hk-hiumaan", name: "HiuMaan", gender: "f", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E40\u0E02\u0E15\u0E1B\u0E01\u0E04\u0E23\u0E2D\u0E07\u0E1E\u0E34\u0E40\u0E28\u0E29\u0E2E\u0E48\u0E2D\u0E07\u0E01\u0E07\u0E41\u0E2B\u0E48\u0E07\u0E2A\u0E32\u0E18\u0E32\u0E23\u0E13\u0E23\u0E31\u0E10\u0E1B\u0E23\u0E30\u0E0A\u0E32\u0E0A\u0E19\u0E08\u0E35\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-zh-hk-wanlung", name: "WanLung", gender: "m", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E40\u0E02\u0E15\u0E1B\u0E01\u0E04\u0E23\u0E2D\u0E07\u0E1E\u0E34\u0E40\u0E28\u0E29\u0E2E\u0E48\u0E2D\u0E07\u0E01\u0E07\u0E41\u0E2B\u0E48\u0E07\u0E2A\u0E32\u0E18\u0E32\u0E23\u0E13\u0E23\u0E31\u0E10\u0E1B\u0E23\u0E30\u0E0A\u0E32\u0E0A\u0E19\u0E08\u0E35\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-zh-cn-xiaoxiao", name: "Xiaoxiao", gender: "f", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E08\u0E35\u0E19", cats: ["news", "story"], desc: "", thai: false },
+  { id: "w-zh-cn-xiaoyi", name: "Xiaoyi", gender: "f", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E08\u0E35\u0E19", cats: ["character", "story"], desc: "", thai: false },
+  { id: "w-zh-cn-yunjian", name: "Yunjian", gender: "m", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E08\u0E35\u0E19", cats: ["news", "story"], desc: "", thai: false },
+  { id: "w-zh-cn-yunxi", name: "Yunxi", gender: "m", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E08\u0E35\u0E19", cats: ["story"], desc: "", thai: false },
+  { id: "w-zh-cn-yunxia", name: "Yunxia", gender: "m", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E08\u0E35\u0E19", cats: ["character", "story"], desc: "", thai: false },
+  { id: "w-zh-cn-yunyang", name: "Yunyang", gender: "m", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E08\u0E35\u0E19", cats: ["news"], desc: "", thai: false },
+  { id: "w-zh-cn-liaoning-xiaobei", name: "Xiaobei", gender: "f", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E08\u0E35\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-zh-tw-hsiaochen", name: "HsiaoChen", gender: "f", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E44\u0E15\u0E49\u0E2B\u0E27\u0E31\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-zh-tw-yunjhe", name: "YunJhe", gender: "m", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E44\u0E15\u0E49\u0E2B\u0E27\u0E31\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-zh-tw-hsiaoyu", name: "HsiaoYu", gender: "f", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E44\u0E15\u0E49\u0E2B\u0E27\u0E31\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-zh-cn-shaanxi-xiaoni", name: "Xiaoni", gender: "f", lang: "zh", langName: "\u0E08\u0E35\u0E19", region: "\u0E08\u0E35\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-hr-hr-gabrijela", name: "Gabrijela", gender: "f", lang: "hr", langName: "\u0E42\u0E04\u0E23\u0E40\u0E2D\u0E40\u0E0A\u0E35\u0E22", region: "\u0E42\u0E04\u0E23\u0E40\u0E2D\u0E40\u0E0A\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-hr-hr-srecko", name: "Srecko", gender: "m", lang: "hr", langName: "\u0E42\u0E04\u0E23\u0E40\u0E2D\u0E40\u0E0A\u0E35\u0E22", region: "\u0E42\u0E04\u0E23\u0E40\u0E2D\u0E40\u0E0A\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-cs-cz-antonin", name: "Antonin", gender: "m", lang: "cs", langName: "\u0E40\u0E0A\u0E47\u0E01", region: "\u0E40\u0E0A\u0E47\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-cs-cz-vlasta", name: "Vlasta", gender: "f", lang: "cs", langName: "\u0E40\u0E0A\u0E47\u0E01", region: "\u0E40\u0E0A\u0E47\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-da-dk-christel", name: "Christel", gender: "f", lang: "da", langName: "\u0E40\u0E14\u0E19\u0E21\u0E32\u0E23\u0E4C\u0E01", region: "\u0E40\u0E14\u0E19\u0E21\u0E32\u0E23\u0E4C\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-da-dk-jeppe", name: "Jeppe", gender: "m", lang: "da", langName: "\u0E40\u0E14\u0E19\u0E21\u0E32\u0E23\u0E4C\u0E01", region: "\u0E40\u0E14\u0E19\u0E21\u0E32\u0E23\u0E4C\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-nl-be-arnaud", name: "Arnaud", gender: "m", lang: "nl", langName: "\u0E14\u0E31\u0E15\u0E0A\u0E4C", region: "\u0E40\u0E1A\u0E25\u0E40\u0E22\u0E35\u0E22\u0E21", cats: ["general"], desc: "", thai: false },
+  { id: "w-nl-be-dena", name: "Dena", gender: "f", lang: "nl", langName: "\u0E14\u0E31\u0E15\u0E0A\u0E4C", region: "\u0E40\u0E1A\u0E25\u0E40\u0E22\u0E35\u0E22\u0E21", cats: ["general"], desc: "", thai: false },
+  { id: "w-nl-nl-colette", name: "Colette", gender: "f", lang: "nl", langName: "\u0E14\u0E31\u0E15\u0E0A\u0E4C", region: "\u0E40\u0E19\u0E40\u0E18\u0E2D\u0E23\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-nl-nl-fenna", name: "Fenna", gender: "f", lang: "nl", langName: "\u0E14\u0E31\u0E15\u0E0A\u0E4C", region: "\u0E40\u0E19\u0E40\u0E18\u0E2D\u0E23\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-nl-nl-maarten", name: "Maarten", gender: "m", lang: "nl", langName: "\u0E14\u0E31\u0E15\u0E0A\u0E4C", region: "\u0E40\u0E19\u0E40\u0E18\u0E2D\u0E23\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-au-william", name: "William", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2D\u0E2D\u0E2A\u0E40\u0E15\u0E23\u0E40\u0E25\u0E35\u0E22", cats: ["general"], desc: "", thai: true },
+  { id: "w-en-au-natasha", name: "Natasha", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2D\u0E2D\u0E2A\u0E40\u0E15\u0E23\u0E40\u0E25\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-ca-clara", name: "Clara", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E41\u0E04\u0E19\u0E32\u0E14\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-ca-liam", name: "Liam", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E41\u0E04\u0E19\u0E32\u0E14\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-hk-yan", name: "Yan", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E40\u0E02\u0E15\u0E1B\u0E01\u0E04\u0E23\u0E2D\u0E07\u0E1E\u0E34\u0E40\u0E28\u0E29\u0E2E\u0E48\u0E2D\u0E07\u0E01\u0E07\u0E41\u0E2B\u0E48\u0E07\u0E2A\u0E32\u0E18\u0E32\u0E23\u0E13\u0E23\u0E31\u0E10\u0E1B\u0E23\u0E30\u0E0A\u0E32\u0E0A\u0E19\u0E08\u0E35\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-hk-sam", name: "Sam", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E40\u0E02\u0E15\u0E1B\u0E01\u0E04\u0E23\u0E2D\u0E07\u0E1E\u0E34\u0E40\u0E28\u0E29\u0E2E\u0E48\u0E2D\u0E07\u0E01\u0E07\u0E41\u0E2B\u0E48\u0E07\u0E2A\u0E32\u0E18\u0E32\u0E23\u0E13\u0E23\u0E31\u0E10\u0E1B\u0E23\u0E30\u0E0A\u0E32\u0E0A\u0E19\u0E08\u0E35\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-in-neerja", name: "Neerja", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-in-neerja2", name: "Neerja", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-in-prabhat", name: "Prabhat", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-ie-connor", name: "Connor", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E44\u0E2D\u0E23\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-ie-emily", name: "Emily", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E44\u0E2D\u0E23\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-ke-asilia", name: "Asilia", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E40\u0E04\u0E19\u0E22\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-ke-chilemba", name: "Chilemba", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E40\u0E04\u0E19\u0E22\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-nz-mitchell", name: "Mitchell", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E19\u0E34\u0E27\u0E0B\u0E35\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-nz-molly", name: "Molly", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E19\u0E34\u0E27\u0E0B\u0E35\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-ng-abeo", name: "Abeo", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E44\u0E19\u0E08\u0E35\u0E40\u0E23\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-ng-ezinne", name: "Ezinne", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E44\u0E19\u0E08\u0E35\u0E40\u0E23\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-ph-james", name: "James", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E1F\u0E34\u0E25\u0E34\u0E1B\u0E1B\u0E34\u0E19\u0E2A\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-ph-rosa", name: "Rosa", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E1F\u0E34\u0E25\u0E34\u0E1B\u0E1B\u0E34\u0E19\u0E2A\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-sg-luna", name: "Luna", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E34\u0E07\u0E04\u0E42\u0E1B\u0E23\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-sg-wayne", name: "Wayne", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E34\u0E07\u0E04\u0E42\u0E1B\u0E23\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-za-leah", name: "Leah", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E41\u0E2D\u0E1F\u0E23\u0E34\u0E01\u0E32\u0E43\u0E15\u0E49", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-za-luke", name: "Luke", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E41\u0E2D\u0E1F\u0E23\u0E34\u0E01\u0E32\u0E43\u0E15\u0E49", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-tz-elimu", name: "Elimu", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E41\u0E17\u0E19\u0E0B\u0E32\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-tz-imani", name: "Imani", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E41\u0E17\u0E19\u0E0B\u0E32\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-gb-libby", name: "Libby", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E32\u0E0A\u0E2D\u0E32\u0E13\u0E32\u0E08\u0E31\u0E01\u0E23", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-gb-maisie", name: "Maisie", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E32\u0E0A\u0E2D\u0E32\u0E13\u0E32\u0E08\u0E31\u0E01\u0E23", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-gb-ryan", name: "Ryan", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E32\u0E0A\u0E2D\u0E32\u0E13\u0E32\u0E08\u0E31\u0E01\u0E23", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-gb-sonia", name: "Sonia", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E32\u0E0A\u0E2D\u0E32\u0E13\u0E32\u0E08\u0E31\u0E01\u0E23", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-gb-thomas", name: "Thomas", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E32\u0E0A\u0E2D\u0E32\u0E13\u0E32\u0E08\u0E31\u0E01\u0E23", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-us-ava", name: "Ava", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["social", "general"], desc: "", thai: false },
+  { id: "w-en-us-andrew", name: "Andrew", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["social", "general"], desc: "", thai: false },
+  { id: "w-en-us-emma", name: "Emma", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["social", "general"], desc: "", thai: false },
+  { id: "w-en-us-brian", name: "Brian", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["social", "general"], desc: "", thai: false },
+  { id: "w-en-us-ana", name: "Ana", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["character", "social"], desc: "", thai: false },
+  { id: "w-en-us-andrew2", name: "Andrew", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["social", "general"], desc: "", thai: true },
+  { id: "w-en-us-aria", name: "Aria", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["news", "story"], desc: "", thai: false },
+  { id: "w-en-us-ava2", name: "Ava", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["social", "general"], desc: "", thai: true },
+  { id: "w-en-us-brian2", name: "Brian", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["social", "general"], desc: "", thai: true },
+  { id: "w-en-us-christopher", name: "Christopher", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["news", "story"], desc: "", thai: false },
+  { id: "w-en-us-emma2", name: "Emma", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["social", "general"], desc: "", thai: true },
+  { id: "w-en-us-eric", name: "Eric", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["news", "story"], desc: "", thai: false },
+  { id: "w-en-us-guy", name: "Guy", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["news", "story"], desc: "", thai: false },
+  { id: "w-en-us-jenny", name: "Jenny", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-en-us-michelle", name: "Michelle", gender: "f", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["news", "story"], desc: "", thai: false },
+  { id: "w-en-us-roger", name: "Roger", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["news", "story"], desc: "", thai: false },
+  { id: "w-en-us-steffan", name: "Steffan", gender: "m", lang: "en", langName: "\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["news", "story"], desc: "", thai: false },
+  { id: "w-et-ee-anu", name: "Anu", gender: "f", lang: "et", langName: "\u0E40\u0E2D\u0E2A\u0E42\u0E15\u0E40\u0E19\u0E35\u0E22", region: "\u0E40\u0E2D\u0E2A\u0E42\u0E15\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-et-ee-kert", name: "Kert", gender: "m", lang: "et", langName: "\u0E40\u0E2D\u0E2A\u0E42\u0E15\u0E40\u0E19\u0E35\u0E22", region: "\u0E40\u0E2D\u0E2A\u0E42\u0E15\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-fil-ph-angelo", name: "Angelo", gender: "m", lang: "fil", langName: "\u0E1F\u0E34\u0E25\u0E34\u0E1B\u0E1B\u0E34\u0E19\u0E2A\u0E4C", region: "\u0E1F\u0E34\u0E25\u0E34\u0E1B\u0E1B\u0E34\u0E19\u0E2A\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-fil-ph-blessica", name: "Blessica", gender: "f", lang: "fil", langName: "\u0E1F\u0E34\u0E25\u0E34\u0E1B\u0E1B\u0E34\u0E19\u0E2A\u0E4C", region: "\u0E1F\u0E34\u0E25\u0E34\u0E1B\u0E1B\u0E34\u0E19\u0E2A\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-fi-fi-harri", name: "Harri", gender: "m", lang: "fi", langName: "\u0E1F\u0E34\u0E19\u0E41\u0E25\u0E19\u0E14\u0E4C", region: "\u0E1F\u0E34\u0E19\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-fi-fi-noora", name: "Noora", gender: "f", lang: "fi", langName: "\u0E1F\u0E34\u0E19\u0E41\u0E25\u0E19\u0E14\u0E4C", region: "\u0E1F\u0E34\u0E19\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-fr-be-charline", name: "Charline", gender: "f", lang: "fr", langName: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", region: "\u0E40\u0E1A\u0E25\u0E40\u0E22\u0E35\u0E22\u0E21", cats: ["general"], desc: "", thai: false },
+  { id: "w-fr-be-gerard", name: "Gerard", gender: "m", lang: "fr", langName: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", region: "\u0E40\u0E1A\u0E25\u0E40\u0E22\u0E35\u0E22\u0E21", cats: ["general"], desc: "", thai: false },
+  { id: "w-fr-ca-thierry", name: "Thierry", gender: "m", lang: "fr", langName: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", region: "\u0E41\u0E04\u0E19\u0E32\u0E14\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-fr-ca-antoine", name: "Antoine", gender: "m", lang: "fr", langName: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", region: "\u0E41\u0E04\u0E19\u0E32\u0E14\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-fr-ca-jean", name: "Jean", gender: "m", lang: "fr", langName: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", region: "\u0E41\u0E04\u0E19\u0E32\u0E14\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-fr-ca-sylvie", name: "Sylvie", gender: "f", lang: "fr", langName: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", region: "\u0E41\u0E04\u0E19\u0E32\u0E14\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-fr-fr-yvette", name: "Yvette", gender: "f", lang: "fr", langName: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", region: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", cats: ["general"], desc: "", thai: false },
+  { id: "w-fr-fr-yves", name: "Yves", gender: "m", lang: "fr", langName: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", region: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", cats: ["general"], desc: "", thai: false },
+  { id: "w-fr-ch-ariane", name: "Ariane", gender: "f", lang: "fr", langName: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", region: "\u0E2A\u0E27\u0E34\u0E15\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-fr-ch-fabrice", name: "Fabrice", gender: "m", lang: "fr", langName: "\u0E1D\u0E23\u0E31\u0E48\u0E07\u0E40\u0E28\u0E2A", region: "\u0E2A\u0E27\u0E34\u0E15\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-gl-es-roi", name: "Roi", gender: "m", lang: "gl", langName: "\u0E01\u0E32\u0E25\u0E34\u0E40\u0E0B\u0E35\u0E22", region: "\u0E2A\u0E40\u0E1B\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-gl-es-sabela", name: "Sabela", gender: "f", lang: "gl", langName: "\u0E01\u0E32\u0E25\u0E34\u0E40\u0E0B\u0E35\u0E22", region: "\u0E2A\u0E40\u0E1B\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ka-ge-eka", name: "Eka", gender: "f", lang: "ka", langName: "\u0E08\u0E2D\u0E23\u0E4C\u0E40\u0E08\u0E35\u0E22", region: "\u0E08\u0E2D\u0E23\u0E4C\u0E40\u0E08\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ka-ge-giorgi", name: "Giorgi", gender: "m", lang: "ka", langName: "\u0E08\u0E2D\u0E23\u0E4C\u0E40\u0E08\u0E35\u0E22", region: "\u0E08\u0E2D\u0E23\u0E4C\u0E40\u0E08\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-de-at-ingrid", name: "Ingrid", gender: "f", lang: "de", langName: "\u0E40\u0E22\u0E2D\u0E23\u0E21\u0E31\u0E19", region: "\u0E2D\u0E2D\u0E2A\u0E40\u0E15\u0E23\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-de-at-jonas", name: "Jonas", gender: "m", lang: "de", langName: "\u0E40\u0E22\u0E2D\u0E23\u0E21\u0E31\u0E19", region: "\u0E2D\u0E2D\u0E2A\u0E40\u0E15\u0E23\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-de-de-tanja", name: "Tanja", gender: "f", lang: "de", langName: "\u0E40\u0E22\u0E2D\u0E23\u0E21\u0E31\u0E19", region: "\u0E40\u0E22\u0E2D\u0E23\u0E21\u0E19\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-de-de-christoph", name: "Christoph", gender: "m", lang: "de", langName: "\u0E40\u0E22\u0E2D\u0E23\u0E21\u0E31\u0E19", region: "\u0E40\u0E22\u0E2D\u0E23\u0E21\u0E19\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-de-ch-jan", name: "Jan", gender: "m", lang: "de", langName: "\u0E40\u0E22\u0E2D\u0E23\u0E21\u0E31\u0E19", region: "\u0E2A\u0E27\u0E34\u0E15\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-de-ch-leni", name: "Leni", gender: "f", lang: "de", langName: "\u0E40\u0E22\u0E2D\u0E23\u0E21\u0E31\u0E19", region: "\u0E2A\u0E27\u0E34\u0E15\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-el-gr-athina", name: "Athina", gender: "f", lang: "el", langName: "\u0E01\u0E23\u0E35\u0E01", region: "\u0E01\u0E23\u0E35\u0E0B", cats: ["general"], desc: "", thai: false },
+  { id: "w-el-gr-nestoras", name: "Nestoras", gender: "m", lang: "el", langName: "\u0E01\u0E23\u0E35\u0E01", region: "\u0E01\u0E23\u0E35\u0E0B", cats: ["general"], desc: "", thai: false },
+  { id: "w-gu-in-dhwani", name: "Dhwani", gender: "f", lang: "gu", langName: "\u0E04\u0E38\u0E0A\u0E23\u0E32\u0E15", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-gu-in-niranjan", name: "Niranjan", gender: "m", lang: "gu", langName: "\u0E04\u0E38\u0E0A\u0E23\u0E32\u0E15", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-he-il-avri", name: "Avri", gender: "m", lang: "he", langName: "\u0E2E\u0E34\u0E1A\u0E23\u0E39", region: "\u0E2D\u0E34\u0E2A\u0E23\u0E32\u0E40\u0E2D\u0E25", cats: ["general"], desc: "", thai: false },
+  { id: "w-he-il-hila", name: "Hila", gender: "f", lang: "he", langName: "\u0E2E\u0E34\u0E1A\u0E23\u0E39", region: "\u0E2D\u0E34\u0E2A\u0E23\u0E32\u0E40\u0E2D\u0E25", cats: ["general"], desc: "", thai: false },
+  { id: "w-hi-in-madhur", name: "Madhur", gender: "m", lang: "hi", langName: "\u0E2E\u0E34\u0E19\u0E14\u0E35", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-hi-in-swara", name: "Swara", gender: "f", lang: "hi", langName: "\u0E2E\u0E34\u0E19\u0E14\u0E35", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-hu-hu-noemi", name: "Noemi", gender: "f", lang: "hu", langName: "\u0E2E\u0E31\u0E07\u0E01\u0E32\u0E23\u0E35", region: "\u0E2E\u0E31\u0E07\u0E01\u0E32\u0E23\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-hu-hu-tamas", name: "Tamas", gender: "m", lang: "hu", langName: "\u0E2E\u0E31\u0E07\u0E01\u0E32\u0E23\u0E35", region: "\u0E2E\u0E31\u0E07\u0E01\u0E32\u0E23\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-is-is-gudrun", name: "Gudrun", gender: "f", lang: "is", langName: "\u0E44\u0E2D\u0E0B\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", region: "\u0E44\u0E2D\u0E0B\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-is-is-gunnar", name: "Gunnar", gender: "m", lang: "is", langName: "\u0E44\u0E2D\u0E0B\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", region: "\u0E44\u0E2D\u0E0B\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-id-id-ardi", name: "Ardi", gender: "m", lang: "id", langName: "\u0E2D\u0E34\u0E19\u0E42\u0E14\u0E19\u0E35\u0E40\u0E0B\u0E35\u0E22", region: "\u0E2D\u0E34\u0E19\u0E42\u0E14\u0E19\u0E35\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-id-id-gadis", name: "Gadis", gender: "f", lang: "id", langName: "\u0E2D\u0E34\u0E19\u0E42\u0E14\u0E19\u0E35\u0E40\u0E0B\u0E35\u0E22", region: "\u0E2D\u0E34\u0E19\u0E42\u0E14\u0E19\u0E35\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-iu-latn-ca-siqiniq", name: "Siqiniq", gender: "f", lang: "iu", langName: "\u0E2D\u0E34\u0E19\u0E38\u0E01\u0E15\u0E34\u0E15\u0E38\u0E15", region: "\u0E41\u0E04\u0E19\u0E32\u0E14\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-iu-latn-ca-taqqiq", name: "Taqqiq", gender: "m", lang: "iu", langName: "\u0E2D\u0E34\u0E19\u0E38\u0E01\u0E15\u0E34\u0E15\u0E38\u0E15", region: "\u0E41\u0E04\u0E19\u0E32\u0E14\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-iu-cans-ca-siqiniq", name: "Siqiniq", gender: "f", lang: "iu", langName: "\u0E2D\u0E34\u0E19\u0E38\u0E01\u0E15\u0E34\u0E15\u0E38\u0E15", region: "\u0E41\u0E04\u0E19\u0E32\u0E14\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-iu-cans-ca-taqqiq", name: "Taqqiq", gender: "m", lang: "iu", langName: "\u0E2D\u0E34\u0E19\u0E38\u0E01\u0E15\u0E34\u0E15\u0E38\u0E15", region: "\u0E41\u0E04\u0E19\u0E32\u0E14\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-ga-ie-colm", name: "Colm", gender: "m", lang: "ga", langName: "\u0E44\u0E2D\u0E23\u0E34\u0E0A", region: "\u0E44\u0E2D\u0E23\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-ga-ie-orla", name: "Orla", gender: "f", lang: "ga", langName: "\u0E44\u0E2D\u0E23\u0E34\u0E0A", region: "\u0E44\u0E2D\u0E23\u0E4C\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-it-it-giuseppe", name: "Giuseppe", gender: "m", lang: "it", langName: "\u0E2D\u0E34\u0E15\u0E32\u0E25\u0E35", region: "\u0E2D\u0E34\u0E15\u0E32\u0E25\u0E35", cats: ["general"], desc: "", thai: true },
+  { id: "w-it-it-diego", name: "Diego", gender: "m", lang: "it", langName: "\u0E2D\u0E34\u0E15\u0E32\u0E25\u0E35", region: "\u0E2D\u0E34\u0E15\u0E32\u0E25\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-it-it-elsa", name: "Elsa", gender: "f", lang: "it", langName: "\u0E2D\u0E34\u0E15\u0E32\u0E25\u0E35", region: "\u0E2D\u0E34\u0E15\u0E32\u0E25\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-it-it-isabella", name: "Isabella", gender: "f", lang: "it", langName: "\u0E2D\u0E34\u0E15\u0E32\u0E25\u0E35", region: "\u0E2D\u0E34\u0E15\u0E32\u0E25\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-ja-jp-keita", name: "Keita", gender: "m", lang: "ja", langName: "\u0E0D\u0E35\u0E48\u0E1B\u0E38\u0E48\u0E19", region: "\u0E0D\u0E35\u0E48\u0E1B\u0E38\u0E48\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ja-jp-nanami", name: "Nanami", gender: "f", lang: "ja", langName: "\u0E0D\u0E35\u0E48\u0E1B\u0E38\u0E48\u0E19", region: "\u0E0D\u0E35\u0E48\u0E1B\u0E38\u0E48\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-jv-id-dimas", name: "Dimas", gender: "m", lang: "jv", langName: "\u0E0A\u0E27\u0E32", region: "\u0E2D\u0E34\u0E19\u0E42\u0E14\u0E19\u0E35\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-jv-id-siti", name: "Siti", gender: "f", lang: "jv", langName: "\u0E0A\u0E27\u0E32", region: "\u0E2D\u0E34\u0E19\u0E42\u0E14\u0E19\u0E35\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-kn-in-gagan", name: "Gagan", gender: "m", lang: "kn", langName: "\u0E01\u0E31\u0E19\u0E19\u0E32\u0E14\u0E32", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-kn-in-sapna", name: "Sapna", gender: "f", lang: "kn", langName: "\u0E01\u0E31\u0E19\u0E19\u0E32\u0E14\u0E32", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-kk-kz-aigul", name: "Aigul", gender: "f", lang: "kk", langName: "\u0E04\u0E32\u0E0B\u0E31\u0E04", region: "\u0E04\u0E32\u0E0B\u0E31\u0E04\u0E2A\u0E16\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-kk-kz-daulet", name: "Daulet", gender: "m", lang: "kk", langName: "\u0E04\u0E32\u0E0B\u0E31\u0E04", region: "\u0E04\u0E32\u0E0B\u0E31\u0E04\u0E2A\u0E16\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-km-kh-piseth", name: "Piseth", gender: "m", lang: "km", langName: "\u0E40\u0E02\u0E21\u0E23", region: "\u0E01\u0E31\u0E21\u0E1E\u0E39\u0E0A\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-km-kh-sreymom", name: "Sreymom", gender: "f", lang: "km", langName: "\u0E40\u0E02\u0E21\u0E23", region: "\u0E01\u0E31\u0E21\u0E1E\u0E39\u0E0A\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-ko-kr-hyunsu", name: "Hyunsu", gender: "m", lang: "ko", langName: "\u0E40\u0E01\u0E32\u0E2B\u0E25\u0E35", region: "\u0E40\u0E01\u0E32\u0E2B\u0E25\u0E35\u0E43\u0E15\u0E49", cats: ["general"], desc: "", thai: true },
+  { id: "w-ko-kr-injoon", name: "InJoon", gender: "m", lang: "ko", langName: "\u0E40\u0E01\u0E32\u0E2B\u0E25\u0E35", region: "\u0E40\u0E01\u0E32\u0E2B\u0E25\u0E35\u0E43\u0E15\u0E49", cats: ["general"], desc: "", thai: false },
+  { id: "w-ko-kr-sunhi", name: "SunHi", gender: "f", lang: "ko", langName: "\u0E40\u0E01\u0E32\u0E2B\u0E25\u0E35", region: "\u0E40\u0E01\u0E32\u0E2B\u0E25\u0E35\u0E43\u0E15\u0E49", cats: ["general"], desc: "", thai: false },
+  { id: "w-lo-la-chanthavong", name: "Chanthavong", gender: "m", lang: "lo", langName: "\u0E25\u0E32\u0E27", region: "\u0E25\u0E32\u0E27", cats: ["general"], desc: "", thai: false },
+  { id: "w-lo-la-keomany", name: "Keomany", gender: "f", lang: "lo", langName: "\u0E25\u0E32\u0E27", region: "\u0E25\u0E32\u0E27", cats: ["general"], desc: "", thai: false },
+  { id: "w-lv-lv-everita", name: "Everita", gender: "f", lang: "lv", langName: "\u0E25\u0E31\u0E15\u0E40\u0E27\u0E35\u0E22", region: "\u0E25\u0E31\u0E15\u0E40\u0E27\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-lv-lv-nils", name: "Nils", gender: "m", lang: "lv", langName: "\u0E25\u0E31\u0E15\u0E40\u0E27\u0E35\u0E22", region: "\u0E25\u0E31\u0E15\u0E40\u0E27\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-lt-lt-leonas", name: "Leonas", gender: "m", lang: "lt", langName: "\u0E25\u0E34\u0E17\u0E31\u0E27\u0E40\u0E19\u0E35\u0E22", region: "\u0E25\u0E34\u0E17\u0E31\u0E27\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-lt-lt-ona", name: "Ona", gender: "f", lang: "lt", langName: "\u0E25\u0E34\u0E17\u0E31\u0E27\u0E40\u0E19\u0E35\u0E22", region: "\u0E25\u0E34\u0E17\u0E31\u0E27\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-mk-mk-aleksandar", name: "Aleksandar", gender: "m", lang: "mk", langName: "\u0E21\u0E32\u0E0B\u0E34\u0E42\u0E14\u0E40\u0E19\u0E35\u0E22", region: "\u0E21\u0E32\u0E0B\u0E34\u0E42\u0E14\u0E40\u0E19\u0E35\u0E22\u0E40\u0E2B\u0E19\u0E37\u0E2D", cats: ["general"], desc: "", thai: false },
+  { id: "w-mk-mk-marija", name: "Marija", gender: "f", lang: "mk", langName: "\u0E21\u0E32\u0E0B\u0E34\u0E42\u0E14\u0E40\u0E19\u0E35\u0E22", region: "\u0E21\u0E32\u0E0B\u0E34\u0E42\u0E14\u0E40\u0E19\u0E35\u0E22\u0E40\u0E2B\u0E19\u0E37\u0E2D", cats: ["general"], desc: "", thai: false },
+  { id: "w-ms-my-osman", name: "Osman", gender: "m", lang: "ms", langName: "\u0E21\u0E32\u0E40\u0E25\u0E22\u0E4C", region: "\u0E21\u0E32\u0E40\u0E25\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ms-my-yasmin", name: "Yasmin", gender: "f", lang: "ms", langName: "\u0E21\u0E32\u0E40\u0E25\u0E22\u0E4C", region: "\u0E21\u0E32\u0E40\u0E25\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ml-in-midhun", name: "Midhun", gender: "m", lang: "ml", langName: "\u0E21\u0E32\u0E25\u0E32\u0E22\u0E32\u0E25\u0E31\u0E21", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ml-in-sobhana", name: "Sobhana", gender: "f", lang: "ml", langName: "\u0E21\u0E32\u0E25\u0E32\u0E22\u0E32\u0E25\u0E31\u0E21", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-mt-mt-grace", name: "Grace", gender: "f", lang: "mt", langName: "\u0E21\u0E2D\u0E25\u0E15\u0E32", region: "\u0E21\u0E2D\u0E25\u0E15\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-mt-mt-joseph", name: "Joseph", gender: "m", lang: "mt", langName: "\u0E21\u0E2D\u0E25\u0E15\u0E32", region: "\u0E21\u0E2D\u0E25\u0E15\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-mr-in-aarohi", name: "Aarohi", gender: "f", lang: "mr", langName: "\u0E21\u0E23\u0E32\u0E10\u0E35", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-mr-in-manohar", name: "Manohar", gender: "m", lang: "mr", langName: "\u0E21\u0E23\u0E32\u0E10\u0E35", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-mn-mn-bataa", name: "Bataa", gender: "m", lang: "mn", langName: "\u0E21\u0E2D\u0E07\u0E42\u0E01\u0E40\u0E25\u0E35\u0E22", region: "\u0E21\u0E2D\u0E07\u0E42\u0E01\u0E40\u0E25\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-mn-mn-yesui", name: "Yesui", gender: "f", lang: "mn", langName: "\u0E21\u0E2D\u0E07\u0E42\u0E01\u0E40\u0E25\u0E35\u0E22", region: "\u0E21\u0E2D\u0E07\u0E42\u0E01\u0E40\u0E25\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ne-np-hemkala", name: "Hemkala", gender: "f", lang: "ne", langName: "\u0E40\u0E19\u0E1B\u0E32\u0E25", region: "\u0E40\u0E19\u0E1B\u0E32\u0E25", cats: ["general"], desc: "", thai: false },
+  { id: "w-ne-np-sagar", name: "Sagar", gender: "m", lang: "ne", langName: "\u0E40\u0E19\u0E1B\u0E32\u0E25", region: "\u0E40\u0E19\u0E1B\u0E32\u0E25", cats: ["general"], desc: "", thai: false },
+  { id: "w-nb-no-finn", name: "Finn", gender: "m", lang: "nb", langName: "\u0E19\u0E2D\u0E23\u0E4C\u0E40\u0E27\u0E22\u0E4C\u0E1A\u0E38\u0E04\u0E21\u0E2D\u0E25", region: "\u0E19\u0E2D\u0E23\u0E4C\u0E40\u0E27\u0E22\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-nb-no-pernille", name: "Pernille", gender: "f", lang: "nb", langName: "\u0E19\u0E2D\u0E23\u0E4C\u0E40\u0E27\u0E22\u0E4C\u0E1A\u0E38\u0E04\u0E21\u0E2D\u0E25", region: "\u0E19\u0E2D\u0E23\u0E4C\u0E40\u0E27\u0E22\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-ps-af-gulnawaz", name: "GulNawaz", gender: "m", lang: "ps", langName: "\u0E1E\u0E31\u0E0A\u0E42\u0E15", region: "\u0E2D\u0E31\u0E1F\u0E01\u0E32\u0E19\u0E34\u0E2A\u0E16\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ps-af-latifa", name: "Latifa", gender: "f", lang: "ps", langName: "\u0E1E\u0E31\u0E0A\u0E42\u0E15", region: "\u0E2D\u0E31\u0E1F\u0E01\u0E32\u0E19\u0E34\u0E2A\u0E16\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-fa-ir-dilara", name: "Dilara", gender: "f", lang: "fa", langName: "\u0E40\u0E1B\u0E2D\u0E23\u0E4C\u0E40\u0E0B\u0E35\u0E22", region: "\u0E2D\u0E34\u0E2B\u0E23\u0E48\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-fa-ir-farid", name: "Farid", gender: "m", lang: "fa", langName: "\u0E40\u0E1B\u0E2D\u0E23\u0E4C\u0E40\u0E0B\u0E35\u0E22", region: "\u0E2D\u0E34\u0E2B\u0E23\u0E48\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-pl-pl-marek", name: "Marek", gender: "m", lang: "pl", langName: "\u0E42\u0E1B\u0E41\u0E25\u0E19\u0E14\u0E4C", region: "\u0E42\u0E1B\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-pl-pl-zofia", name: "Zofia", gender: "f", lang: "pl", langName: "\u0E42\u0E1B\u0E41\u0E25\u0E19\u0E14\u0E4C", region: "\u0E42\u0E1B\u0E41\u0E25\u0E19\u0E14\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-pt-br-thalita", name: "Thalita", gender: "f", lang: "pt", langName: "\u0E42\u0E1B\u0E23\u0E15\u0E38\u0E40\u0E01\u0E2A", region: "\u0E1A\u0E23\u0E32\u0E0B\u0E34\u0E25", cats: ["general"], desc: "", thai: true },
+  { id: "w-pt-br-antonio", name: "Antonio", gender: "m", lang: "pt", langName: "\u0E42\u0E1B\u0E23\u0E15\u0E38\u0E40\u0E01\u0E2A", region: "\u0E1A\u0E23\u0E32\u0E0B\u0E34\u0E25", cats: ["general"], desc: "", thai: false },
+  { id: "w-pt-br-francisca", name: "Francisca", gender: "f", lang: "pt", langName: "\u0E42\u0E1B\u0E23\u0E15\u0E38\u0E40\u0E01\u0E2A", region: "\u0E1A\u0E23\u0E32\u0E0B\u0E34\u0E25", cats: ["general"], desc: "", thai: false },
+  { id: "w-pt-pt-duarte", name: "Duarte", gender: "m", lang: "pt", langName: "\u0E42\u0E1B\u0E23\u0E15\u0E38\u0E40\u0E01\u0E2A", region: "\u0E42\u0E1B\u0E23\u0E15\u0E38\u0E40\u0E01\u0E2A", cats: ["general"], desc: "", thai: false },
+  { id: "w-pt-pt-raquel", name: "Raquel", gender: "f", lang: "pt", langName: "\u0E42\u0E1B\u0E23\u0E15\u0E38\u0E40\u0E01\u0E2A", region: "\u0E42\u0E1B\u0E23\u0E15\u0E38\u0E40\u0E01\u0E2A", cats: ["general"], desc: "", thai: false },
+  { id: "w-ro-ro-alina", name: "Alina", gender: "f", lang: "ro", langName: "\u0E42\u0E23\u0E21\u0E32\u0E40\u0E19\u0E35\u0E22", region: "\u0E42\u0E23\u0E21\u0E32\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ro-ro-emil", name: "Emil", gender: "m", lang: "ro", langName: "\u0E42\u0E23\u0E21\u0E32\u0E40\u0E19\u0E35\u0E22", region: "\u0E42\u0E23\u0E21\u0E32\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ru-ru-dmitry", name: "Dmitry", gender: "m", lang: "ru", langName: "\u0E23\u0E31\u0E2A\u0E40\u0E0B\u0E35\u0E22", region: "\u0E23\u0E31\u0E2A\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ru-ru-svetlana", name: "Svetlana", gender: "f", lang: "ru", langName: "\u0E23\u0E31\u0E2A\u0E40\u0E0B\u0E35\u0E22", region: "\u0E23\u0E31\u0E2A\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-sr-rs-nicholas", name: "Nicholas", gender: "m", lang: "sr", langName: "\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E40\u0E1A\u0E35\u0E22", region: "\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E40\u0E1A\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-sr-rs-sophie", name: "Sophie", gender: "f", lang: "sr", langName: "\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E40\u0E1A\u0E35\u0E22", region: "\u0E40\u0E0B\u0E2D\u0E23\u0E4C\u0E40\u0E1A\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-si-lk-sameera", name: "Sameera", gender: "m", lang: "si", langName: "\u0E2A\u0E34\u0E07\u0E2B\u0E25", region: "\u0E28\u0E23\u0E35\u0E25\u0E31\u0E07\u0E01\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-si-lk-thilini", name: "Thilini", gender: "f", lang: "si", langName: "\u0E2A\u0E34\u0E07\u0E2B\u0E25", region: "\u0E28\u0E23\u0E35\u0E25\u0E31\u0E07\u0E01\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-sk-sk-lukas", name: "Lukas", gender: "m", lang: "sk", langName: "\u0E2A\u0E42\u0E25\u0E27\u0E31\u0E01", region: "\u0E2A\u0E42\u0E25\u0E27\u0E30\u0E40\u0E01\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-sk-sk-viktoria", name: "Viktoria", gender: "f", lang: "sk", langName: "\u0E2A\u0E42\u0E25\u0E27\u0E31\u0E01", region: "\u0E2A\u0E42\u0E25\u0E27\u0E30\u0E40\u0E01\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-sl-si-petra", name: "Petra", gender: "f", lang: "sl", langName: "\u0E2A\u0E42\u0E25\u0E27\u0E35\u0E40\u0E19\u0E35\u0E22", region: "\u0E2A\u0E42\u0E25\u0E27\u0E35\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-sl-si-rok", name: "Rok", gender: "m", lang: "sl", langName: "\u0E2A\u0E42\u0E25\u0E27\u0E35\u0E40\u0E19\u0E35\u0E22", region: "\u0E2A\u0E42\u0E25\u0E27\u0E35\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-so-so-muuse", name: "Muuse", gender: "m", lang: "so", langName: "\u0E42\u0E0B\u0E21\u0E32\u0E25\u0E35", region: "\u0E42\u0E0B\u0E21\u0E32\u0E40\u0E25\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-so-so-ubax", name: "Ubax", gender: "f", lang: "so", langName: "\u0E42\u0E0B\u0E21\u0E32\u0E25\u0E35", region: "\u0E42\u0E0B\u0E21\u0E32\u0E40\u0E25\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-ar-elena", name: "Elena", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2D\u0E32\u0E23\u0E4C\u0E40\u0E08\u0E19\u0E15\u0E34\u0E19\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-es-ximena", name: "Ximena", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2A\u0E40\u0E1B\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-ar-tomas", name: "Tomas", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2D\u0E32\u0E23\u0E4C\u0E40\u0E08\u0E19\u0E15\u0E34\u0E19\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-bo-marcelo", name: "Marcelo", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E42\u0E1A\u0E25\u0E34\u0E40\u0E27\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-bo-sofia", name: "Sofia", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E42\u0E1A\u0E25\u0E34\u0E40\u0E27\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-cl-catalina", name: "Catalina", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E0A\u0E34\u0E25\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-cl-lorenzo", name: "Lorenzo", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E0A\u0E34\u0E25\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-co-gonzalo", name: "Gonzalo", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E42\u0E04\u0E25\u0E2D\u0E21\u0E40\u0E1A\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-co-salome", name: "Salome", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E42\u0E04\u0E25\u0E2D\u0E21\u0E40\u0E1A\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-cr-juan", name: "Juan", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E04\u0E2D\u0E2A\u0E15\u0E32\u0E23\u0E34\u0E01\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-cr-maria", name: "Maria", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E04\u0E2D\u0E2A\u0E15\u0E32\u0E23\u0E34\u0E01\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-cu-belkys", name: "Belkys", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E04\u0E34\u0E27\u0E1A\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-cu-manuel", name: "Manuel", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E04\u0E34\u0E27\u0E1A\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-do-emilio", name: "Emilio", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2A\u0E32\u0E18\u0E32\u0E23\u0E13\u0E23\u0E31\u0E10\u0E42\u0E14\u0E21\u0E34\u0E19\u0E34\u0E01\u0E31\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-do-ramona", name: "Ramona", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2A\u0E32\u0E18\u0E32\u0E23\u0E13\u0E23\u0E31\u0E10\u0E42\u0E14\u0E21\u0E34\u0E19\u0E34\u0E01\u0E31\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-ec-andrea", name: "Andrea", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E2D\u0E01\u0E27\u0E32\u0E14\u0E2D\u0E23\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-ec-luis", name: "Luis", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E2D\u0E01\u0E27\u0E32\u0E14\u0E2D\u0E23\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-sv-lorena", name: "Lorena", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E2D\u0E25\u0E0B\u0E31\u0E25\u0E27\u0E32\u0E14\u0E2D\u0E23\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-sv-rodrigo", name: "Rodrigo", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E2D\u0E25\u0E0B\u0E31\u0E25\u0E27\u0E32\u0E14\u0E2D\u0E23\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-gq-javier", name: "Javier", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2D\u0E34\u0E40\u0E04\u0E27\u0E17\u0E2D\u0E40\u0E23\u0E35\u0E22\u0E25\u0E01\u0E34\u0E19\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-gq-teresa", name: "Teresa", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2D\u0E34\u0E40\u0E04\u0E27\u0E17\u0E2D\u0E40\u0E23\u0E35\u0E22\u0E25\u0E01\u0E34\u0E19\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-gt-andres", name: "Andres", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E01\u0E31\u0E27\u0E40\u0E15\u0E21\u0E32\u0E25\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-gt-marta", name: "Marta", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E01\u0E31\u0E27\u0E40\u0E15\u0E21\u0E32\u0E25\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-hn-carlos", name: "Carlos", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2E\u0E2D\u0E19\u0E14\u0E39\u0E23\u0E31\u0E2A", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-hn-karla", name: "Karla", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2E\u0E2D\u0E19\u0E14\u0E39\u0E23\u0E31\u0E2A", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-mx-dalia", name: "Dalia", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E21\u0E47\u0E01\u0E0B\u0E34\u0E42\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-mx-jorge", name: "Jorge", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E21\u0E47\u0E01\u0E0B\u0E34\u0E42\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-ni-federico", name: "Federico", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E19\u0E34\u0E01\u0E32\u0E23\u0E32\u0E01\u0E31\u0E27", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-ni-yolanda", name: "Yolanda", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E19\u0E34\u0E01\u0E32\u0E23\u0E32\u0E01\u0E31\u0E27", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-pa-margarita", name: "Margarita", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E1B\u0E32\u0E19\u0E32\u0E21\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-pa-roberto", name: "Roberto", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E1B\u0E32\u0E19\u0E32\u0E21\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-py-mario", name: "Mario", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E1B\u0E32\u0E23\u0E32\u0E01\u0E27\u0E31\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-py-tania", name: "Tania", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E1B\u0E32\u0E23\u0E32\u0E01\u0E27\u0E31\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-pe-alex", name: "Alex", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E1B\u0E23\u0E39", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-pe-camila", name: "Camila", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E1B\u0E23\u0E39", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-pr-karina", name: "Karina", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E1B\u0E2D\u0E23\u0E4C\u0E42\u0E15\u0E23\u0E34\u0E42\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-pr-victor", name: "Victor", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E1B\u0E2D\u0E23\u0E4C\u0E42\u0E15\u0E23\u0E34\u0E42\u0E01", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-es-alvaro", name: "Alvaro", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2A\u0E40\u0E1B\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-es-elvira", name: "Elvira", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2A\u0E40\u0E1B\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-us-alonso", name: "Alonso", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-us-paloma", name: "Paloma", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2A\u0E2B\u0E23\u0E31\u0E10\u0E2D\u0E40\u0E21\u0E23\u0E34\u0E01\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-uy-mateo", name: "Mateo", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2D\u0E38\u0E23\u0E38\u0E01\u0E27\u0E31\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-uy-valentina", name: "Valentina", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E2D\u0E38\u0E23\u0E38\u0E01\u0E27\u0E31\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-ve-paola", name: "Paola", gender: "f", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E27\u0E40\u0E19\u0E0B\u0E38\u0E40\u0E2D\u0E25\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-es-ve-sebastian", name: "Sebastian", gender: "m", lang: "es", langName: "\u0E2A\u0E40\u0E1B\u0E19", region: "\u0E40\u0E27\u0E40\u0E19\u0E0B\u0E38\u0E40\u0E2D\u0E25\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-su-id-jajang", name: "Jajang", gender: "m", lang: "su", langName: "\u0E0B\u0E38\u0E19\u0E14\u0E32", region: "\u0E2D\u0E34\u0E19\u0E42\u0E14\u0E19\u0E35\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-su-id-tuti", name: "Tuti", gender: "f", lang: "su", langName: "\u0E0B\u0E38\u0E19\u0E14\u0E32", region: "\u0E2D\u0E34\u0E19\u0E42\u0E14\u0E19\u0E35\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-sw-ke-rafiki", name: "Rafiki", gender: "m", lang: "sw", langName: "\u0E2A\u0E27\u0E32\u0E2E\u0E35\u0E25\u0E35", region: "\u0E40\u0E04\u0E19\u0E22\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-sw-ke-zuri", name: "Zuri", gender: "f", lang: "sw", langName: "\u0E2A\u0E27\u0E32\u0E2E\u0E35\u0E25\u0E35", region: "\u0E40\u0E04\u0E19\u0E22\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-sw-tz-daudi", name: "Daudi", gender: "m", lang: "sw", langName: "\u0E2A\u0E27\u0E32\u0E2E\u0E35\u0E25\u0E35", region: "\u0E41\u0E17\u0E19\u0E0B\u0E32\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-sw-tz-rehema", name: "Rehema", gender: "f", lang: "sw", langName: "\u0E2A\u0E27\u0E32\u0E2E\u0E35\u0E25\u0E35", region: "\u0E41\u0E17\u0E19\u0E0B\u0E32\u0E40\u0E19\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-sv-se-mattias", name: "Mattias", gender: "m", lang: "sv", langName: "\u0E2A\u0E27\u0E35\u0E40\u0E14\u0E19", region: "\u0E2A\u0E27\u0E35\u0E40\u0E14\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-sv-se-sofie", name: "Sofie", gender: "f", lang: "sv", langName: "\u0E2A\u0E27\u0E35\u0E40\u0E14\u0E19", region: "\u0E2A\u0E27\u0E35\u0E40\u0E14\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ta-in-pallavi", name: "Pallavi", gender: "f", lang: "ta", langName: "\u0E17\u0E21\u0E34\u0E2C", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ta-in-valluvar", name: "Valluvar", gender: "m", lang: "ta", langName: "\u0E17\u0E21\u0E34\u0E2C", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ta-my-kani", name: "Kani", gender: "f", lang: "ta", langName: "\u0E17\u0E21\u0E34\u0E2C", region: "\u0E21\u0E32\u0E40\u0E25\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ta-my-surya", name: "Surya", gender: "m", lang: "ta", langName: "\u0E17\u0E21\u0E34\u0E2C", region: "\u0E21\u0E32\u0E40\u0E25\u0E40\u0E0B\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ta-sg-anbu", name: "Anbu", gender: "m", lang: "ta", langName: "\u0E17\u0E21\u0E34\u0E2C", region: "\u0E2A\u0E34\u0E07\u0E04\u0E42\u0E1B\u0E23\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-ta-sg-venba", name: "Venba", gender: "f", lang: "ta", langName: "\u0E17\u0E21\u0E34\u0E2C", region: "\u0E2A\u0E34\u0E07\u0E04\u0E42\u0E1B\u0E23\u0E4C", cats: ["general"], desc: "", thai: false },
+  { id: "w-ta-lk-kumar", name: "Kumar", gender: "m", lang: "ta", langName: "\u0E17\u0E21\u0E34\u0E2C", region: "\u0E28\u0E23\u0E35\u0E25\u0E31\u0E07\u0E01\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-ta-lk-saranya", name: "Saranya", gender: "f", lang: "ta", langName: "\u0E17\u0E21\u0E34\u0E2C", region: "\u0E28\u0E23\u0E35\u0E25\u0E31\u0E07\u0E01\u0E32", cats: ["general"], desc: "", thai: false },
+  { id: "w-te-in-mohan", name: "Mohan", gender: "m", lang: "te", langName: "\u0E40\u0E15\u0E25\u0E39\u0E01\u0E39", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-te-in-shruti", name: "Shruti", gender: "f", lang: "te", langName: "\u0E40\u0E15\u0E25\u0E39\u0E01\u0E39", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-tr-tr-emel", name: "Emel", gender: "f", lang: "tr", langName: "\u0E15\u0E38\u0E23\u0E01\u0E35", region: "\u0E15\u0E38\u0E23\u0E01\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-tr-tr-ahmet", name: "Ahmet", gender: "m", lang: "tr", langName: "\u0E15\u0E38\u0E23\u0E01\u0E35", region: "\u0E15\u0E38\u0E23\u0E01\u0E35", cats: ["general"], desc: "", thai: false },
+  { id: "w-uk-ua-ostap", name: "Ostap", gender: "m", lang: "uk", langName: "\u0E22\u0E39\u0E40\u0E04\u0E23\u0E19", region: "\u0E22\u0E39\u0E40\u0E04\u0E23\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-uk-ua-polina", name: "Polina", gender: "f", lang: "uk", langName: "\u0E22\u0E39\u0E40\u0E04\u0E23\u0E19", region: "\u0E22\u0E39\u0E40\u0E04\u0E23\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ur-in-gul", name: "Gul", gender: "f", lang: "ur", langName: "\u0E2D\u0E39\u0E23\u0E14\u0E39", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ur-in-salman", name: "Salman", gender: "m", lang: "ur", langName: "\u0E2D\u0E39\u0E23\u0E14\u0E39", region: "\u0E2D\u0E34\u0E19\u0E40\u0E14\u0E35\u0E22", cats: ["general"], desc: "", thai: false },
+  { id: "w-ur-pk-asad", name: "Asad", gender: "m", lang: "ur", langName: "\u0E2D\u0E39\u0E23\u0E14\u0E39", region: "\u0E1B\u0E32\u0E01\u0E35\u0E2A\u0E16\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-ur-pk-uzma", name: "Uzma", gender: "f", lang: "ur", langName: "\u0E2D\u0E39\u0E23\u0E14\u0E39", region: "\u0E1B\u0E32\u0E01\u0E35\u0E2A\u0E16\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-uz-uz-madina", name: "Madina", gender: "f", lang: "uz", langName: "\u0E2D\u0E38\u0E0B\u0E40\u0E1A\u0E01", region: "\u0E2D\u0E38\u0E0B\u0E40\u0E1A\u0E01\u0E34\u0E2A\u0E16\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-uz-uz-sardor", name: "Sardor", gender: "m", lang: "uz", langName: "\u0E2D\u0E38\u0E0B\u0E40\u0E1A\u0E01", region: "\u0E2D\u0E38\u0E0B\u0E40\u0E1A\u0E01\u0E34\u0E2A\u0E16\u0E32\u0E19", cats: ["general"], desc: "", thai: false },
+  { id: "w-vi-vn-hoaimy", name: "HoaiMy", gender: "f", lang: "vi", langName: "\u0E40\u0E27\u0E35\u0E22\u0E14\u0E19\u0E32\u0E21", region: "\u0E40\u0E27\u0E35\u0E22\u0E14\u0E19\u0E32\u0E21", cats: ["general"], desc: "", thai: false },
+  { id: "w-vi-vn-namminh", name: "NamMinh", gender: "m", lang: "vi", langName: "\u0E40\u0E27\u0E35\u0E22\u0E14\u0E19\u0E32\u0E21", region: "\u0E40\u0E27\u0E35\u0E22\u0E14\u0E19\u0E32\u0E21", cats: ["general"], desc: "", thai: false },
+  { id: "w-cy-gb-aled", name: "Aled", gender: "m", lang: "cy", langName: "\u0E40\u0E27\u0E25\u0E2A\u0E4C", region: "\u0E2A\u0E2B\u0E23\u0E32\u0E0A\u0E2D\u0E32\u0E13\u0E32\u0E08\u0E31\u0E01\u0E23", cats: ["general"], desc: "", thai: false },
+  { id: "w-cy-gb-nia", name: "Nia", gender: "f", lang: "cy", langName: "\u0E40\u0E27\u0E25\u0E2A\u0E4C", region: "\u0E2A\u0E2B\u0E23\u0E32\u0E0A\u0E2D\u0E32\u0E13\u0E32\u0E08\u0E31\u0E01\u0E23", cats: ["general"], desc: "", thai: false },
+  { id: "w-zu-za-thando", name: "Thando", gender: "f", lang: "zu", langName: "\u0E0B\u0E39\u0E25\u0E39", region: "\u0E41\u0E2D\u0E1F\u0E23\u0E34\u0E01\u0E32\u0E43\u0E15\u0E49", cats: ["general"], desc: "", thai: false },
+  { id: "w-zu-za-themba", name: "Themba", gender: "m", lang: "zu", langName: "\u0E0B\u0E39\u0E25\u0E39", region: "\u0E41\u0E2D\u0E1F\u0E23\u0E34\u0E01\u0E32\u0E43\u0E15\u0E49", cats: ["general"], desc: "", thai: false }
+];
+
+// server/apiVoices.ts
+var API_VOICES = [
+  ...BUILTIN_VOICES.map(
+    (v) => ({ id: v.id, name: v.name, model: "zgen-v1", language: "\u0E44\u0E17\u0E22", thai: true, description: v.description })
+  ),
+  ...freeVoices_default.map(
+    (v) => ({ id: v.id, name: v.name, model: "zgen-free", language: v.langName, thai: v.thai, description: v.desc })
+  )
+];
+function findApiVoice(voice, model) {
+  const pool = model ? API_VOICES.filter((v) => v.model === model) : API_VOICES;
+  const want = typeof voice === "string" ? voice.trim().toLowerCase() : "";
+  if (!want || want === "default") return pool[0] ?? null;
+  return pool.find((v) => v.id.toLowerCase() === want) ?? pool.find((v) => v.name.toLowerCase() === want) ?? null;
+}
+var loaded = /* @__PURE__ */ new Map();
+async function builtinReference(id) {
+  const voice = BUILTIN_VOICES.find((v) => v.id === id);
+  if (!voice) return null;
+  let audio = loaded.get(id);
+  if (!audio) {
+    const file = path.basename(voice.audioUrl.split("?")[0]);
+    for (const dir of ["public", "dist"]) {
+      const data = await fs.readFile(path.join(process.cwd(), dir, "voices", file)).catch(() => null);
+      if (data) {
+        audio = `data:audio/mpeg;base64,${data.toString("base64")}`;
+        loaded.set(id, audio);
+        break;
+      }
+    }
+  }
+  if (!audio) throw new Error(`\u0E44\u0E21\u0E48\u0E1E\u0E1A\u0E44\u0E1F\u0E25\u0E4C\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E15\u0E49\u0E19\u0E41\u0E1A\u0E1A ${voice.audioUrl}`);
+  return { audio, text: voice.referenceText };
+}
+
 // server/freeTts.ts
 import * as msEdgeModule from "msedge-tts";
 
 // server/freeVoices.json
-var freeVoices_default = {
+var freeVoices_default2 = {
   "th-01": { v: "th-TH-NiwatNeural", r: 0, p: 0, l: "th" },
   "th-02": { v: "en-US-EmmaMultilingualNeural", r: 8, p: 0, l: "th" },
   "th-03": { v: "th-TH-NiwatNeural", r: 10, p: -4, l: "th" },
@@ -604,7 +1012,7 @@ var freeVoices_default = {
 
 // server/freeTts.ts
 var { MsEdgeTTS, OUTPUT_FORMAT } = msEdgeModule.default ?? msEdgeModule;
-var VOICES = freeVoices_default;
+var VOICES = freeVoices_default2;
 function isFreeVoice(id) {
   return typeof id === "string" && Object.prototype.hasOwnProperty.call(VOICES, id);
 }
@@ -717,6 +1125,7 @@ function resolveVersion(id, enabledDocs, secret) {
 dotenv.config();
 var OPENROUTER_SPEECH_URL = "https://openrouter.ai/api/v1/audio/speech";
 var firebaseConfig = firebase_applet_config_default;
+var FIRESTORE_DOCS = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId || "(default)"}/documents`;
 var userRateLimitBuckets = /* @__PURE__ */ new Map();
 var globalRateLimitBucket = [];
 var freeUserBuckets = /* @__PURE__ */ new Map();
@@ -804,8 +1213,8 @@ async function verifyBearerToken(authHeader) {
   const token = authHeader.slice(7).trim();
   if (!token) return null;
   if (token.startsWith("sk_studio_")) {
-    const keyHash = crypto3.createHash("sha256").update(token).digest("hex");
-    return { type: "apiKey", keyHash, rawKey: token };
+    if (!API_KEY_PATTERN.test(token)) return null;
+    return { type: "apiKey", keyHash: crypto3.createHash("sha256").update(token).digest("hex") };
   }
   try {
     const decoded = await verifyFirebaseIdToken(token, firebaseConfig.projectId);
@@ -821,14 +1230,23 @@ async function verifyBearerToken(authHeader) {
   }
 }
 async function firestoreRestGetDoc(collectionPath, docId, idToken) {
-  const projectId = firebaseConfig.projectId;
-  const databaseId = firebaseConfig.firestoreDatabaseId || "(default)";
-  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/${collectionPath}/${docId}`;
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${idToken}` }
+  const res = await fetch(`${FIRESTORE_DOCS}/${collectionPath}/${docId}`, {
+    headers: idToken ? { Authorization: `Bearer ${idToken}` } : {}
   });
   if (!res.ok) return null;
   return res.json();
+}
+async function apiKeyUid(keyHash, res) {
+  const check = await checkApiKey(keyHash, FIRESTORE_DOCS);
+  if (check.ok === true) return check.uid;
+  res.status(check.status).json({ error: check.error });
+  return null;
+}
+async function fetchPublicVersions() {
+  const docs = await Promise.all(
+    Object.keys(DEFAULT_ENGINES).map((id) => firestoreRestGetDoc("models", id).then(parseFirestoreDoc).catch(() => null))
+  );
+  return docs.filter((d) => Boolean(d?.id));
 }
 function fromFirestoreValue(val) {
   if ("stringValue" in val) return val.stringValue;
@@ -935,13 +1353,17 @@ function createApiApp() {
       res.status(401).json({ error: "\u0E01\u0E23\u0E38\u0E13\u0E32\u0E22\u0E37\u0E19\u0E22\u0E31\u0E19\u0E15\u0E31\u0E27\u0E15\u0E19\u0E14\u0E49\u0E27\u0E22 Bearer Token \u0E2B\u0E23\u0E37\u0E2D API Key" });
       return;
     }
-    const docs = authResult.type === "firebase" ? await fetchEnabledModelDocs(authResult.idToken) : [];
+    if (authResult.type === "apiKey" && !await apiKeyUid(authResult.keyHash, res)) return;
+    const docs = authResult.type === "firebase" ? await fetchEnabledModelDocs(authResult.idToken) : await fetchPublicVersions();
     const ids = docs.some((d) => d.id.startsWith("zgen-")) ? docs.filter((d) => d.id.startsWith("zgen-")).map((d) => d.id) : Object.keys(DEFAULT_ENGINES);
     const models = ids.flatMap((id) => {
       const v = resolveVersion(id, docs, modelSecret());
       return v ? [{ id, displayName: v.displayName, maxChars: v.maxChars, costPerChar: v.costPerChar }] : [];
     });
     res.json({ models });
+  });
+  app.get("/api/voices", (_req, res) => {
+    res.json({ voices: API_VOICES });
   });
   app.get("/api/voice-preview/:id", async (req, res) => {
     const id = req.params.id;
@@ -998,9 +1420,8 @@ function createApiApp() {
       return;
     }
     if (authResult.type === "apiKey") {
-      res.status(501).json({
-        error: "\u0E01\u0E32\u0E23\u0E40\u0E23\u0E35\u0E22\u0E01\u0E14\u0E49\u0E27\u0E22 API Key \u0E42\u0E14\u0E22\u0E15\u0E23\u0E07\u0E2A\u0E33\u0E2B\u0E23\u0E31\u0E1A /api/me \u0E15\u0E49\u0E2D\u0E07\u0E43\u0E0A\u0E49\u0E07\u0E32\u0E19\u0E1C\u0E48\u0E32\u0E19 Firebase Cloud Functions \u0E17\u0E35\u0E48 deploy \u0E41\u0E25\u0E49\u0E27 (\u0E14\u0E39\u0E04\u0E39\u0E48\u0E21\u0E37\u0E2D\u0E43\u0E19 README.md)"
-      });
+      const uid = await apiKeyUid(authResult.keyHash, res);
+      if (uid) res.json({ user: { uid }, keyActive: true });
       return;
     }
     const docJson = await firestoreRestGetDoc("users", authResult.uid, authResult.idToken);
@@ -1018,9 +1439,7 @@ function createApiApp() {
       return;
     }
     if (authResult.type === "apiKey") {
-      res.status(501).json({
-        error: "\u0E01\u0E32\u0E23\u0E40\u0E23\u0E35\u0E22\u0E01\u0E14\u0E49\u0E27\u0E22 API Key \u0E42\u0E14\u0E22\u0E15\u0E23\u0E07\u0E2A\u0E33\u0E2B\u0E23\u0E31\u0E1A /api/history \u0E15\u0E49\u0E2D\u0E07\u0E43\u0E0A\u0E49\u0E07\u0E32\u0E19\u0E1C\u0E48\u0E32\u0E19 Firebase Cloud Functions \u0E17\u0E35\u0E48 deploy \u0E41\u0E25\u0E49\u0E27"
-      });
+      res.status(400).json({ error: "\u0E14\u0E39\u0E1B\u0E23\u0E30\u0E27\u0E31\u0E15\u0E34\u0E44\u0E14\u0E49\u0E1A\u0E19\u0E2B\u0E19\u0E49\u0E32\u0E40\u0E27\u0E47\u0E1A\u0E40\u0E17\u0E48\u0E32\u0E19\u0E31\u0E49\u0E19 \u0E40\u0E2A\u0E35\u0E22\u0E07\u0E17\u0E35\u0E48\u0E2A\u0E23\u0E49\u0E32\u0E07\u0E1C\u0E48\u0E32\u0E19 API \u0E08\u0E30\u0E44\u0E21\u0E48\u0E16\u0E39\u0E01\u0E40\u0E01\u0E47\u0E1A\u0E44\u0E27\u0E49" });
       return;
     }
     const projectId = firebaseConfig.projectId;
@@ -1060,18 +1479,24 @@ function createApiApp() {
       res.status(401).json({ error: "\u0E01\u0E23\u0E38\u0E13\u0E32\u0E40\u0E02\u0E49\u0E32\u0E2A\u0E39\u0E48\u0E23\u0E30\u0E1A\u0E1A\u0E2B\u0E23\u0E37\u0E2D\u0E2A\u0E48\u0E07 Bearer API Key \u0E17\u0E35\u0E48\u0E16\u0E39\u0E01\u0E15\u0E49\u0E2D\u0E07" });
       return;
     }
+    const viaKey = authResult.type === "apiKey";
+    let uid;
+    let idToken;
     if (authResult.type === "apiKey") {
-      res.status(501).json({
-        error: "\u0E01\u0E32\u0E23\u0E43\u0E0A\u0E49 API Key \u0E20\u0E32\u0E22\u0E19\u0E2D\u0E01 (sk_studio_...) \u0E23\u0E2D\u0E07\u0E23\u0E31\u0E1A\u0E40\u0E15\u0E47\u0E21\u0E23\u0E39\u0E1B\u0E41\u0E1A\u0E1A\u0E1A\u0E19 Firebase Cloud Functions \u0E17\u0E35\u0E48 deploy \u0E41\u0E25\u0E49\u0E27 \u0E42\u0E1B\u0E23\u0E14\u0E15\u0E31\u0E49\u0E07\u0E04\u0E48\u0E32 VITE_FUNCTIONS_BASE_URL \u0E2B\u0E23\u0E37\u0E2D\u0E40\u0E23\u0E35\u0E22\u0E01 Endpoint \u0E02\u0E2D\u0E07 Cloud Functions"
-      });
-      return;
+      const keyUid = await apiKeyUid(authResult.keyHash, res);
+      if (!keyUid) return;
+      uid = keyUid;
+    } else {
+      if (!authResult.emailVerified) {
+        res.status(403).json({ error: "\u0E01\u0E23\u0E38\u0E13\u0E32\u0E22\u0E37\u0E19\u0E22\u0E31\u0E19\u0E2D\u0E35\u0E40\u0E21\u0E25\u0E01\u0E48\u0E2D\u0E19\u0E43\u0E0A\u0E49\u0E07\u0E32\u0E19" });
+        return;
+      }
+      uid = authResult.uid;
+      idToken = authResult.idToken;
     }
-    if (!authResult.emailVerified) {
-      res.status(403).json({ error: "\u0E01\u0E23\u0E38\u0E13\u0E32\u0E22\u0E37\u0E19\u0E22\u0E31\u0E19\u0E2D\u0E35\u0E40\u0E21\u0E25\u0E01\u0E48\u0E2D\u0E19\u0E43\u0E0A\u0E49\u0E07\u0E32\u0E19" });
-      return;
-    }
-    const { modelId, model, text, voice, referenceAudioBase64, referenceText, isAdminTest, speed, pitch } = req.body || {};
-    const isAdmin = isAdminEmail(authResult.email);
+    const { modelId, model, text, isAdminTest, speed, pitch, format } = req.body || {};
+    let { voice, referenceAudioBase64, referenceText } = req.body || {};
+    const isAdmin = authResult.type === "firebase" && isAdminEmail(authResult.email);
     if (typeof text !== "string" || !text.trim()) {
       res.status(400).json({ error: "\u0E01\u0E23\u0E38\u0E13\u0E32\u0E1E\u0E34\u0E21\u0E1E\u0E4C\u0E02\u0E49\u0E2D\u0E04\u0E27\u0E32\u0E21\u0E17\u0E35\u0E48\u0E15\u0E49\u0E2D\u0E07\u0E01\u0E32\u0E23\u0E2A\u0E23\u0E49\u0E32\u0E07\u0E40\u0E2A\u0E35\u0E22\u0E07" });
       return;
@@ -1080,10 +1505,34 @@ function createApiApp() {
       res.status(403).json({ error: "\u0E40\u0E09\u0E1E\u0E32\u0E30\u0E1C\u0E39\u0E49\u0E14\u0E39\u0E41\u0E25\u0E23\u0E30\u0E1A\u0E1A\u0E40\u0E17\u0E48\u0E32\u0E19\u0E31\u0E49\u0E19\u0E17\u0E35\u0E48\u0E2A\u0E32\u0E21\u0E32\u0E23\u0E16\u0E17\u0E14\u0E2A\u0E2D\u0E1A\u0E42\u0E21\u0E40\u0E14\u0E25\u0E44\u0E14\u0E49" });
       return;
     }
-    const targetModelKey = String(modelId || model || "zgen-v1");
+    const askedModel = String(modelId || model || "").trim().toLowerCase().replace(/\s+/g, "-");
+    let targetModelKey = askedModel || "zgen-v1";
+    if (viaKey && !referenceAudioBase64) {
+      const found = findApiVoice(voice, askedModel || void 0);
+      if (!found) {
+        res.status(400).json({ error: "\u0E44\u0E21\u0E48\u0E1E\u0E1A\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E2B\u0E23\u0E37\u0E2D\u0E23\u0E38\u0E48\u0E19\u0E19\u0E35\u0E49 \u0E14\u0E39\u0E23\u0E32\u0E22\u0E0A\u0E37\u0E48\u0E2D\u0E44\u0E14\u0E49\u0E17\u0E35\u0E48 GET /api/voices" });
+        return;
+      }
+      targetModelKey = found.model;
+      if (found.model === "zgen-v1") {
+        const ref = await builtinReference(found.id).catch((e) => {
+          console.error(`[generate] ${e}`);
+          return null;
+        });
+        if (!ref) {
+          res.status(500).json({ error: "\u0E42\u0E2B\u0E25\u0E14\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E19\u0E35\u0E49\u0E44\u0E21\u0E48\u0E2A\u0E33\u0E40\u0E23\u0E47\u0E08 \u0E01\u0E23\u0E38\u0E13\u0E32\u0E40\u0E25\u0E37\u0E2D\u0E01\u0E40\u0E2A\u0E35\u0E22\u0E07\u0E2D\u0E37\u0E48\u0E19" });
+          return;
+        }
+        referenceAudioBase64 = ref.audio;
+        referenceText = ref.text;
+        voice = void 0;
+      } else {
+        voice = found.id;
+      }
+    }
     const [docs, userDocJson] = await Promise.all([
-      fetchEnabledModelDocs(authResult.idToken),
-      firestoreRestGetDoc("users", authResult.uid, authResult.idToken)
+      idToken ? fetchEnabledModelDocs(idToken) : fetchPublicVersions(),
+      idToken ? firestoreRestGetDoc("users", uid, idToken) : null
     ]);
     const userDoc = parseFirestoreDoc(userDocJson);
     if (userDoc?.disabled === true) {
@@ -1092,7 +1541,7 @@ function createApiApp() {
     }
     let version = resolveVersion(targetModelKey, docs, modelSecret());
     if (!version && isAdminTest) {
-      const d = parseFirestoreDoc(await firestoreRestGetDoc("models", targetModelKey, authResult.idToken));
+      const d = parseFirestoreDoc(await firestoreRestGetDoc("models", targetModelKey, idToken));
       if (d) version = resolveVersion(targetModelKey, [d], modelSecret());
     }
     if (!version) {
@@ -1103,7 +1552,7 @@ function createApiApp() {
     const now = Date.now();
     const buckets = free ? freeUserBuckets : userRateLimitBuckets;
     const globalLimit = free ? FREE_GLOBAL_RATE_LIMIT_PER_MIN : GLOBAL_RATE_LIMIT_PER_MIN;
-    const userCheck = checkSlidingWindowRateLimit(buckets.get(authResult.uid) || [], now);
+    const userCheck = checkSlidingWindowRateLimit(buckets.get(uid) || [], now);
     const globalCheck = checkSlidingWindowRateLimit(free ? freeGlobalBucket : globalRateLimitBucket, now, globalLimit);
     if (!userCheck.allowed || !globalCheck.allowed) {
       const scope = !userCheck.allowed ? "user" : "global";
@@ -1112,7 +1561,7 @@ function createApiApp() {
       res.status(429).json({ error: rateLimitMessageThai(scope, retryAfterSec, globalLimit), retryAfterSec, scope });
       return;
     }
-    buckets.set(authResult.uid, userCheck.updatedTimestamps);
+    buckets.set(uid, userCheck.updatedTimestamps);
     if (free) freeGlobalBucket = globalCheck.updatedTimestamps;
     else globalRateLimitBucket = globalCheck.updatedTimestamps;
     const chars = countChars(text.trim());
@@ -1163,6 +1612,11 @@ function createApiApp() {
         referenceText: typeof referenceText === "string" ? referenceText : void 0,
         speed: safeSpeed
       });
+      if (format === "audio") {
+        res.setHeader("Content-Type", mimeType);
+        res.end(buffer);
+        return;
+      }
       res.json({
         id: `gen_${Date.now().toString(36)}${crypto3.randomBytes(3).toString("hex")}`,
         audioBase64: buffer.toString("base64"),

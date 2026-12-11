@@ -205,7 +205,8 @@ service cloud.firestore {
     }
 
     match /models/{modelId} {
-      allow get: if isValidId(modelId) && (isAdmin() || (isVerifiedUser() && existing().enabled == true));
+      // zgen-* ที่เปิดใช้ อ่านได้โดยไม่ล็อกอิน (เซิร์ฟเวอร์ใช้ตอนเรียกด้วย API Key ชื่อเครื่องเสียงเข้ารหัสไว้แล้ว)
+      allow get: if isValidId(modelId) && (isAdmin() || (existing().enabled == true && (isVerifiedUser() || modelId.matches('^zgen-.*'))));
       allow list: if isAdmin() || (isVerifiedUser() && resource.data.enabled == true);
       allow create: if isValidId(modelId) && isAdmin() && isValidTTSModel(incoming()) && incoming().id == modelId && incoming().updatedAt == request.time;
       allow update: if isValidId(modelId) && isAdmin() && isValidTTSModel(incoming()) && incoming().id == existing().id && incoming().updatedAt == request.time;
@@ -283,6 +284,27 @@ service cloud.firestore {
         )
       );
       allow delete: if isValidId(keyId) && (isAdmin() || isOwner(existing().uid));
+    }
+
+    // เซิร์ฟเวอร์ใช้ตรวจ API Key: ต้องรู้คีย์เต็มถึงจะรู้ชื่อเอกสาร (sha256) และอ่านได้เฉพาะคีย์ที่ยังใช้ได้
+    match /keyLookup/{hash} {
+      function activeKey(d) {
+        let k = get(/databases/$(database)/documents/apiKeys/$(d.keyId)).data;
+        return k.uid == d.uid && k.keyHash == hash && k.revoked == false;
+      }
+      function activeUser(uid) {
+        let u = get(/databases/$(database)/documents/users/$(uid)).data;
+        return u.disabled == false && (u.unlimited == true || u.tokenBalance > 0);
+      }
+      allow get: if activeKey(existing()) && activeUser(existing().uid);
+      allow list: if false;
+      allow create, update: if isVerifiedUser() && hash.matches('^[a-f0-9]{64}$')
+        && incoming().keys().hasOnly(['uid', 'keyId', 'createdAt'])
+        && incoming().uid == request.auth.uid
+        && isValidId(incoming().keyId)
+        && incoming().createdAt == request.time
+        && activeKey(incoming());
+      allow delete: if isAdmin() || isOwner(existing().uid);
     }
 
     match /system/{docId} {

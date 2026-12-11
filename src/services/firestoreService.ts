@@ -314,6 +314,20 @@ export async function createUserApiKey(
   };
 }
 
+/** เปิดให้เซิร์ฟเวอร์ตรวจคีย์ได้ คืน false ถ้าฐานข้อมูลยังไม่ได้อัปเดตกฎ */
+export async function activateApiKeys(keys: ApiKeyRecord[]): Promise<boolean> {
+  try {
+    await Promise.all(
+      keys
+        .filter((k) => !k.revoked)
+        .map((k) => setDoc(doc(db, 'keyLookup', k.keyHash), { uid: k.uid, keyId: k.id, createdAt: serverTimestamp() }))
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function toggleApiKeyRevoked(id: string, revoked: boolean): Promise<void> {
   const path = `apiKeys/${id}`;
   try {

@@ -1,0 +1,37 @@
+# zgen — API สร้างเสียงพูดภาษาไทย (Thai text-to-speech API)
+
+Base URL: https://zgenvoicez.vercel.app
+Auth: ส่ง header `Authorization: Bearer <API_KEY>` (คีย์ขึ้นต้นด้วย sk_studio_ เจ้าของสร้างได้ที่ /developers)
+
+## สร้างเสียง: POST /api/generate
+
+    curl -X POST "https://zgenvoicez.vercel.app/api/generate" \
+      -H "Authorization: Bearer $ZGEN_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{"text": "สวัสดีครับ", "voice": "Liam", "format": "audio"}' \
+      -o voice.mp3
+
+Body (JSON, UTF-8):
+- text (จำเป็น): ไม่เกิน 2,000 ตัวอักษรต่อครั้ง
+- voice: ชื่อหรือ id ของเสียง ไม่ใส่ = Liam
+- model: "zgen-v1" (สมจริง ใส่อารมณ์ได้) หรือ "zgen-free" (เร็ว ฟรี) ไม่ใส่ = เลือกตามเสียง
+- format: "audio" = ตอบเป็นไฟล์เสียงตรงๆ (ดูชนิดจาก Content-Type ปกติเป็น audio/mpeg) ไม่ใส่ = ตอบ JSON { audioBase64, mimeType, chars }
+- speed: 0.5 ถึง 2 (ปกติ 1)
+- pitch: ปรับโทนสูงต่ำ (zgen-free เท่านั้น)
+
+ใส่อารมณ์ใน text ได้เฉพาะ zgen-v1 เช่น "[excited] ดีใจจังเลย"
+
+## เสียง: GET /api/voices (ไม่ต้องใช้คีย์)
+เสียงหลัก zgen-v1: Liam (เสียงหลัก), Atlas และ Saga (เล่าเรื่อง), Sabrina, Cecily, Nadine, Bram, Hugh, Lucian
+เสียงไทย zgen-free: id ขึ้นต้นด้วย th- เช่น th-01 และภาษาอื่นอีกกว่า 300 เสียง
+
+## ตรวจคีย์: GET /api/me
+## รุ่นที่เปิดใช้: GET /api/models
+
+## ข้อผิดพลาด (JSON { error })
+- 400 ข้อมูลไม่ถูกต้อง
+- 401 คีย์ใช้ไม่ได้ ให้เจ้าของคีย์ล็อกอินแล้วเปิดหน้า /developers 1 ครั้ง
+- 429 เกินลิมิต (10 ครั้งต่อนาที) รอตาม header Retry-After แล้วส่งใหม่ ควรส่งทีละประโยคเรียงกัน
+- 502 เครื่องสร้างเสียงขัดข้อง รอสักครู่แล้วลองใหม่
+
+หมายเหตุ: เสียงที่สร้างผ่าน API ไม่ถูกเก็บไว้บนเว็บ ให้บันทึกไฟล์เอง และอย่าใส่คีย์ในโค้ดที่เปิดเผยสาธารณะ

@@ -51,7 +51,9 @@
 
 ---
 
-## REST API Endpoints (Cloud Functions)
+## REST API Endpoints
+
+> คู่มือล่าสุดอยู่ที่ [`public/llms.txt`](public/llms.txt) API ทำงานบน Vercel แล้ว ไม่ต้อง deploy Cloud Functions (ตารางด้านล่างเป็นของ Cloud Functions เดิม)
 
 ทุก Endpoint ยืนยันตัวตนด้วย Header:
 `Authorization: Bearer <API_KEY>` (คีย์ที่สร้างจากหน้า "API สำหรับ AI") หรือ Firebase ID Token

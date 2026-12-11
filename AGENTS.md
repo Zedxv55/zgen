@@ -33,6 +33,12 @@
 - สถิติและอันดับ: เบราว์เซอร์แอดมินอ่าน `generations` แล้วจำผลไว้ในเครื่อง (`src/services/usage.ts`) มุมมองโพสต์ต้องผ่าน `maskEmail` เสมอ
 - ที่อยู่หน้าเว็บห้ามใช้ `/api` (บน Vercel เป็นของเซิร์ฟเวอร์) หน้า API อยู่ที่ `/developers`
 
+## 2.17 API Key (`sk_studio_…`)
+- ทำงานบน Vercel/AI Studio ได้เลย ไม่ต้องใช้ Cloud Functions (`functions/` เป็นของเก่า ไม่ได้ deploy)
+- เว็บเขียน `keyLookup/{sha256 ของคีย์}` (`activateApiKeys`) เซิร์ฟเวอร์อ่านแบบไม่ล็อกอิน (`server/apiKeys.ts`) และ **firestore.rules เป็นคนเช็ก** ว่าคีย์ยังไม่ถูกระงับและเจ้าของยังไม่ถูกปิดบัญชี
+- เซิร์ฟเวอร์ไม่มีสิทธิ์เขียน Firestore จึงไม่บันทึกประวัติหรือสถิติของการเรียกผ่าน API
+- คู่มือสำหรับ AI: `public/llms.txt` แก้ API แล้วต้องแก้ไฟล์นี้ด้วย ไฟล์เสียงต้นแบบติดไปกับฟังก์ชันผ่าน `includeFiles` ใน `vercel.json`
+
 ## 2.2 Rate limit
 - ต่อผู้ใช้ `RATE_LIMIT_PER_MIN` (10) และรวมทั้งเว็บ `GLOBAL_RATE_LIMIT_PER_MIN` (10) ต่อนาที (`src/utils/studioLogic.ts`, `server.ts`, `functions/src/rateLimit.ts`)
 - ติดลิมิตตอบ HTTP 429 + `{ error, retryAfterSec }` + Header `Retry-After` หน้าเว็บนับถอยหลังแล้วเปิดปุ่มให้เองเมื่อครบเวลา
