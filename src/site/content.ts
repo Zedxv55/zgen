@@ -19,6 +19,7 @@ export interface Site {
     cta: string;
     showTimeline: boolean;
     showUsage: boolean;
+    showChars: boolean;
     showJobs: boolean;
     jobsTitle: string;
     showClosing: boolean;
@@ -47,6 +48,7 @@ export const DEFAULT_SITE: Site = {
     cta: 'เริ่มใช้ด้วย Google',
     showTimeline: true,
     showUsage: true,
+    showChars: true,
     showJobs: true,
     jobsTitle: 'มีเสียงสำหรับงานแบบไหนบ้าง',
     showClosing: true,

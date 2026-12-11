@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Crown, ImageDown, RefreshCw } from 'lucide-react';
 import { refreshSiteStats, type SiteStats } from '../../services/siteStats';
-import { dayKey, loadUsage, maskEmail, rankPeople, type Usage } from '../../services/usage';
+import { dayKey, totalChars, loadUsage, maskEmail, rankPeople, type Usage } from '../../services/usage';
 import { RulesHelp } from './RulesHelp';
 import { drawPoster } from './poster';
 
@@ -31,8 +31,9 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
   const load = async (fresh = false) => {
     setBusy(true);
     try {
-      setUsage(await loadUsage(setReading, fresh));
-      setSite(await refreshSiteStats());
+      const u = await loadUsage(setReading, fresh);
+      setUsage(u);
+      setSite(await refreshSiteStats(false, totalChars(u)));
     } catch {
       onError('อ่านสถิติไม่สำเร็จ ลองใหม่อีกครั้ง');
     } finally {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SITE, mergeSite } from '../site/content';
 import { findBestStart } from './bestClip';
-import { addRecord, addUse, maskEmail, rankPeople, type Usage } from './usageMath';
+import { addRecord, addUse, totalChars, maskEmail, rankPeople, type Usage } from './usageMath';
 
 const blank = (): Usage => ({ people: {}, errors: {}, recentErrors: [], cursor: null, apiCursor: null, at: 0 });
 
@@ -20,6 +20,7 @@ test('จัดอันดับตามตัวอักษร รวม API
   assert.equal(rankPeople(u, 0, true, now)[0].uid, 'z');
   assert.equal(rankPeople(u, 0, false, now)[0].sinceDays, 11);
   assert.equal(u.errors['2026-12-11'], 1);
+  assert.equal(totalChars(u), 13 + 7 + 19);
   addUse(u, 'b', 20, at(11));
   const b = rankPeople(u, 0, false, now)[0];
   assert.deepEqual([b.uid, b.chars, b.clips, b.email], ['b', 27, 2, 'bb@x.y']);

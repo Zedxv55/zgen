@@ -170,6 +170,7 @@ export const AdminSite: React.FC<{ onNotice: (m: string) => void; onError: (m: s
               <div className="divide-y divide-white/10">
                 <Toggle label="ไทม์ไลน์เสียง" value={cover.showTimeline} onChange={(v) => set('cover', { showTimeline: v })} />
                 <Toggle label="จำนวนผู้ใช้จริง" value={cover.showUsage} onChange={(v) => set('cover', { showUsage: v })} />
+                {cover.showUsage && <Toggle label="ตัวอักษรที่สร้างทั้งหมด" value={cover.showChars} onChange={(v) => set('cover', { showChars: v })} />}
                 <Toggle label="เสียงแยกตามงาน" value={cover.showJobs} onChange={(v) => set('cover', { showJobs: v })} />
                 <Toggle label="แผ่นขาวท้ายหน้า" value={cover.showClosing} onChange={(v) => set('cover', { showClosing: v })} />
               </div>

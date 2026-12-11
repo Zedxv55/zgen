@@ -36,7 +36,7 @@ const GoogleIcon = () => (
 );
 
 /** ตัวเลขผู้ใช้จริงกับไทม์ไลน์การใช้งาน 14 วัน (นับจากฐานข้อมูล ดู services/siteStats.ts) */
-const Usage: React.FC<{ stats: SiteStats }> = ({ stats }) => {
+const Usage: React.FC<{ stats: SiteStats; showChars: boolean }> = ({ stats, showChars }) => {
   const floor = moreThan(stats.users);
   const top = Math.max(...stats.days, 1);
   const dayOf = (i: number) => {
@@ -52,7 +52,13 @@ const Usage: React.FC<{ stats: SiteStats }> = ({ stats }) => {
           <span className="text-[clamp(96px,15vw,220px)]">{(floor || stats.users).toLocaleString()}</span>
           <span className="text-4xl sm:text-5xl ml-4">คน</span>
         </p>
-        <p className="text-lg text-zinc-400">สร้างเสียงสำเร็จไปแล้ว {stats.clips.toLocaleString()} ครั้ง</p>
+        {showChars && stats.chars > 0 && (
+          <p className="mt-2 text-xl sm:text-2xl text-zinc-300">
+            <span className="block font-bold text-white text-[clamp(44px,6vw,84px)] leading-[1.25] tabular-nums">{stats.chars.toLocaleString()}</span>
+            ตัวอักษรที่สร้างทั้งหมด
+          </p>
+        )}
+        <p className="mt-2 text-lg text-zinc-400">สร้างเสียงสำเร็จไปแล้ว {stats.clips.toLocaleString()} ครั้ง</p>
       </div>
       <figure className="min-w-0">
         <div className="flex items-end gap-1 sm:gap-2 h-44 sm:h-60">
@@ -136,7 +142,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, loading, error, a
           </section>
         )}
 
-        {cover.showUsage && stats && stats.users > 0 && <Usage stats={stats} />}
+        {cover.showUsage && stats && stats.users > 0 && <Usage stats={stats} showChars={cover.showChars} />}
 
         {cover.showJobs && (
         <section className="pt-20 sm:pt-28">

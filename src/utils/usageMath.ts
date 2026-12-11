@@ -45,6 +45,10 @@ export function addUse(u: Usage, uid: string, chars: number, when: Date, email?:
   d[1] += chars;
 }
 
+/** ตัวอักษรที่ทุกคนสร้างรวมกัน */
+export const totalChars = (u: Usage): number =>
+  Object.values(u.people).reduce((a, p) => a + Object.values(p.days).reduce((b, [, c]) => b + c, 0), 0);
+
 export interface Rank {
   uid: string;
   email: string;

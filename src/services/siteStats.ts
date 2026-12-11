@@ -23,6 +23,8 @@ import { db } from '../lib/firebase';
 export interface SiteStats {
   users: number;
   clips: number;
+  /** ตัวอักษรที่สร้างทั้งหมด (0 = แอดมินยังไม่เคยเปิดหน้าสรุป) */
+  chars: number;
   /** จำนวนครั้งที่ใช้งานต่อวัน เก่าไปใหม่ */
   days: number[];
   /** เวลาที่นับ (วินาที) */
@@ -33,10 +35,10 @@ const DAYS = 14;
 
 export function parseStats(raw: string | undefined): SiteStats | null {
   try {
-    const v = JSON.parse(raw || '') as { u?: unknown; c?: unknown; d?: unknown; t?: unknown };
+    const v = JSON.parse(raw || '') as { u?: unknown; c?: unknown; d?: unknown; t?: unknown; h?: unknown };
     const days = Array.isArray(v.d) ? v.d.map(Number) : [];
     if (![v.u, v.c, v.t].every((n) => Number.isFinite(n)) || days.some((n) => !Number.isFinite(n))) return null;
-    return { users: Number(v.u), clips: Number(v.c), days, at: Number(v.t) };
+    return { users: Number(v.u), clips: Number(v.c), chars: Math.max(0, Number(v.h) || 0), days, at: Number(v.t) };
   } catch {
     return null;
   }
@@ -48,12 +50,19 @@ export function moreThan(n: number): number {
   return Math.max(0, Math.floor((n - 1) / step) * step);
 }
 
-/** นับใหม่ (แอดมินเท่านั้น) ข้ามถ้าเพิ่งนับไปไม่ถึงชั่วโมง */
-export async function refreshSiteStats(force = false): Promise<SiteStats | null> {
+/** นับใหม่ (แอดมินเท่านั้น) ข้ามถ้าเพิ่งนับไปไม่ถึงชั่วโมง chars = ยอดตัวอักษรล่าสุดจากหน้าสรุป (ไม่ส่ง = ใช้ค่าเดิม) */
+export async function refreshSiteStats(force = false, newChars?: number): Promise<SiteStats | null> {
   const ref = doc(db, 'system', 'config');
   const snap = await getDoc(ref);
   const old = parseStats(snap.data()?.updatedBy as string | undefined);
-  if (!force && old && Date.now() / 1000 - old.at < 3600) return old;
+  const chars = newChars ?? old?.chars ?? 0;
+  const save = async (s: SiteStats) => {
+    const updatedBy = JSON.stringify({ u: s.users, c: s.clips, d: s.days, t: s.at, h: s.chars });
+    if (snap.exists()) await updateDoc(ref, { updatedBy, updatedAt: serverTimestamp() });
+    else await setDoc(ref, { allowSignups: true, announcement: '', updatedBy, updatedAt: serverTimestamp() });
+    return s;
+  };
+  if (!force && old && Date.now() / 1000 - old.at < 3600) return old.chars === chars ? old : save({ ...old, chars });
 
   const count = async (q: Parameters<typeof getCountFromServer>[0]) => (await getCountFromServer(q)).data().count;
   const gens = collection(db, 'generations');
@@ -81,9 +90,5 @@ export async function refreshSiteStats(force = false): Promise<SiteStats | null>
   ]).catch(() => [0]);
   const clips = webClips + apiClips;
   const days = webDays.map((n, i) => n + (apiDays[i] || 0));
-  const stats: SiteStats = { users, clips, days, at: Math.floor(Date.now() / 1000) };
-  const updatedBy = JSON.stringify({ u: users, c: clips, d: days, t: stats.at });
-  if (snap.exists()) await updateDoc(ref, { updatedBy, updatedAt: serverTimestamp() });
-  else await setDoc(ref, { allowSignups: true, announcement: '', updatedBy, updatedAt: serverTimestamp() });
-  return stats;
+  return save({ users, clips, chars, days, at: Math.floor(Date.now() / 1000) });
 }
