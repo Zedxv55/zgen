@@ -5,7 +5,7 @@
   "redirects": [
     {
       "source": "/:path*",
-      "destination": "https://testzgen.zeetos.workers.dev/:path*",
+      "destination": "https://zgen.zeetos.workers.dev/:path*",
       "statusCode": 308
     }
   ]
