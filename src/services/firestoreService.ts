@@ -288,7 +288,15 @@ async function keepInHistory(uid: string, g: Pick<GenerationRecord, 'id' | 'text
 
 export async function fetchUserGenerations(uid: string): Promise<GenerationRecord[]> {
   try {
-    const snap = await getDocs(query(gens(uid), orderBy('createdAt', 'desc'), limit(HISTORY)));
+    const snap = await getDocs(query(gens(uid), orderBy('createdAt', 'desc'), limit(HISTORY))).catch((err) => {
+      // ฐานข้อมูลยังไม่ได้อัปเดตกฎ: อ่านแบบเดิมไปก่อน
+      if (/permission/i.test(String((err as { code?: string })?.code || err))) return null;
+      throw err;
+    });
+    if (!snap) {
+      const old = await getDocs(query(collection(db, 'generations'), where('uid', '==', uid), orderBy('createdAt', 'desc'), limit(HISTORY)));
+      return old.docs.map((d) => d.data() as GenerationRecord);
+    }
     const mine = snap.docs.map((d) => ({ ...(d.data() as GenerationRecord), uid, status: 'success' as const }));
     if (localStorage.getItem(movedKey(uid))) return mine;
     // ครั้งแรก: ย้ายประวัติเก่ามา
