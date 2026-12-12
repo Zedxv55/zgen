@@ -60,7 +60,7 @@ export const AdminStats: React.FC<{ onError: (m: string) => void }> = ({ onError
   const seenClips = useRef(-1);
   useEffect(() => {
     if (liveClips < 0 || busy) return;
-    if (seenClips.current >= 0 && liveClips > seenClips.current && Date.now() - lastLoad.current > 60_000) {
+    if (seenClips.current >= 0 && liveClips > seenClips.current && Date.now() - lastLoad.current > 120_000) {
       lastLoad.current = Date.now();
       seenClips.current = liveClips;
       void load(true);

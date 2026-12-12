@@ -36,7 +36,9 @@ import { DEFAULT_VERSIONS, FREE_POOL, generateSafeId, isAdminEmail, isVersionId,
 /** ต้องตรงกับ server/versions.ts */
 const ENGINE_FREE = 'free-tts';
 const DEFAULT_V1_ENGINE = 'fish-audio/s3-pro:free';
-const engineLabel = (e?: string) => (!e ? 'ยังไม่ได้ตั้ง' : e === ENGINE_FREE ? 'Edge TTS (ฟรี)' : `OpenRouter: ${e}`);
+const PAID = 'paid:';
+const engineLabel = (e?: string) =>
+  !e ? 'ยังไม่ได้ตั้ง' : e === ENGINE_FREE ? 'Edge TTS (ฟรี)' : e.startsWith(PAID) ? `OpenRouter คีย์สมาชิก: ${e.slice(PAID.length)}` : `OpenRouter: ${e}`;
 
 interface AdminPageProps {
   currentUser: UserProfile;
@@ -88,6 +90,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [legacyModels, setLegacyModels] = useState<TTSModel[]>([]);
   const [engines, setEngines] = useState<Record<string, { engine: string; broken: boolean }>>({});
   const [editingEngine, setEditingEngine] = useState('');
+  const [paidKey, setPaidKey] = useState(false);
   const [secretSet, setSecretSet] = useState(true);
   const [settingUp, setSettingUp] = useState(false);
   const [testingModelId, setTestingModelId] = useState<string>('');
@@ -104,13 +107,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [keyStatus, setKeyStatus] = useState<Record<string, unknown> | null>(null);
   const [checkingKey, setCheckingKey] = useState(false);
 
-  const handleCheckKey = async () => {
+  const handleCheckKey = async (slot: 'main' | 'paid' = 'main') => {
     setCheckingKey(true);
     setKeyStatus(null);
     try {
       const token = await auth.currentUser?.getIdToken();
-      const res = await fetch('/api/admin/key-status', { headers: { Authorization: `Bearer ${token}` } });
-      setKeyStatus(await res.json());
+      const res = await fetch(`/api/admin/key-status?slot=${slot}`, { headers: { Authorization: `Bearer ${token}` } });
+      setKeyStatus({ ...(await res.json()), slot });
     } catch (err) {
       setKeyStatus({ valid: false, message: err instanceof Error ? err.message : 'ตรวจสอบไม่สำเร็จ' });
     } finally {
@@ -188,13 +191,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   };
 
   const openEditForm = (m: TTSModel) => {
-    setEditingEngine(engines[m.id]?.engine || '');
+    const e = engines[m.id]?.engine || '';
+    setPaidKey(e.startsWith(PAID));
+    setEditingEngine(e.startsWith(PAID) ? e.slice(PAID.length) : e);
     setEditingModel({ ...m });
   };
 
   // --- Model CRUD Handlers ---
   const openNewModelForm = () => {
     setEditingEngine('');
+    setPaidKey(false);
     setEditingModel({
       id: generateSafeId('zgen').replace(/_/g, '-'),
       displayName: '',
@@ -221,7 +227,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
     try {
       const free = engine === ENGINE_FREE;
-      const { sealed } = await adminEngines({ seal: engine });
+      const { sealed } = await adminEngines({ seal: paidKey && !free ? `${PAID}${engine}` : engine });
       await saveModel({
         ...editingModel,
         displayName: editingModel.displayName.trim(),
@@ -526,6 +532,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   />
                   รองรับโคลนเสียง
                 </label>
+                <label className="flex items-center gap-2 cursor-pointer" title="ตั้ง OPENROUTER_API_KEY_PAID ใน Vercel ก่อน">
+                  <input type="checkbox" checked={paidKey} onChange={(e) => setPaidKey(e.target.checked)} className="accent-brand-500" />
+                  ใช้คีย์สมาชิก (OPENROUTER_API_KEY_PAID)
+                </label>
               </div>
 
               {/* Voices array management */}
@@ -817,6 +827,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               >
                 {checkingKey ? 'กำลังตรวจ...' : 'ตรวจสอบคีย์'}
               </button>
+              <button
+                type="button"
+                onClick={() => void handleCheckKey('paid')}
+                disabled={checkingKey}
+                className="px-4 py-2 text-xs font-semibold bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-50 text-white rounded-lg whitespace-nowrap cursor-pointer"
+              >
+                ตรวจคีย์สมาชิก
+              </button>
             </div>
             {keyStatus && (
               <div
@@ -826,7 +844,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     : 'bg-red-500/10 border-red-500/30 text-red-200'
                 }`}
               >
-                <p className="font-medium">{keyStatus.valid ? 'คีย์ใช้งานได้' : 'คีย์ใช้งานไม่ได้'}</p>
+                <p className="font-medium">{keyStatus.slot === 'paid' ? 'คีย์สมาชิก: ' : 'คีย์หลัก: '}{keyStatus.valid ? 'ใช้งานได้' : 'ใช้งานไม่ได้'}</p>
                 {keyStatus.message ? <p>เหตุผล: {String(keyStatus.message)}</p> : null}
                 {keyStatus.label ? <p>คีย์: {String(keyStatus.label)}</p> : null}
                 {keyStatus.keyLength ? (

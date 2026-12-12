@@ -13,6 +13,9 @@ export interface Usage {
   errors: Record<string, number>;
   recentErrors: Array<{ email: string; message: string; at: number }>;
   cursor: { s: number; n: number } | null;
+  /** รหัสเอกสารล่าสุดที่อ่านแล้ว */
+  lastId?: string | null;
+  apiLastId?: string | null;
   /** อ่านการใช้ผ่าน API ถึงไหนแล้ว */
   apiCursor: { s: number; n: number } | null;
   /** อ่านการใช้ผ่าน API ไม่ได้ เพราะยังไม่ได้อัปเดตกฎฐานข้อมูล */

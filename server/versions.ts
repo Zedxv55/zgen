@@ -7,6 +7,8 @@ import crypto from 'crypto';
  * เซิร์ฟเวอร์ถอดรหัสด้วย MODEL_SECRET (ถ้าไม่ได้ตั้ง ใช้ OPENROUTER_API_KEY แทน)
  */
 export const ENGINE_FREE = 'free-tts';
+/** นำหน้าชื่อโมเดลด้วย paid: = เรียกด้วยคีย์ OPENROUTER_API_KEY_PAID (แยกโควตากับคนใช้ฟรี) */
+export const PAID_PREFIX = 'paid:';
 
 export const DEFAULT_ENGINES: Record<string, string> = {
   'zgen-v1': 'fish-audio/s3-pro:free',
@@ -14,7 +16,8 @@ export const DEFAULT_ENGINES: Record<string, string> = {
 };
 
 export function isValidEngine(engine: string): boolean {
-  return engine === ENGINE_FREE || (engine.length <= 90 && /^[a-z0-9~][\w.-]*\/[\w.-]+(:[\w.-]+)?$/i.test(engine));
+  const model = engine.startsWith(PAID_PREFIX) ? engine.slice(PAID_PREFIX.length) : engine;
+  return engine === ENGINE_FREE || (model.length <= 90 && /^[a-z0-9~][\w.-]*\/[\w.-]+(:[\w.-]+)?$/i.test(model));
 }
 
 function sealKey(secret: string): Buffer {

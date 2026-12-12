@@ -27,7 +27,7 @@ import { API_VOICES, builtinReference, findApiVoice } from './apiVoices.js';
 import { addVisit, liveNumbers, publicInfo, VOICE_KEY, voiceFile } from './publicData.js';
 import { getSite } from './siteConfig.js';
 import { freeVoicePreview, isFreeVoice, prepareFreeText, synthesizeFree } from './freeTts.js';
-import { DEFAULT_ENGINES, ENGINE_FREE, isValidEngine, openEngine, resolveVersion, sealEngine, type VersionDoc } from './versions.js';
+import { DEFAULT_ENGINES, ENGINE_FREE, PAID_PREFIX, isValidEngine, openEngine, resolveVersion, sealEngine, type VersionDoc } from './versions.js';
 
 dotenv.config();
 
@@ -68,14 +68,18 @@ async function callOpenRouterTTS(params: {
   referenceText?: string;
   speed?: number;
 }): Promise<{ buffer: Buffer; attempts: number; mimeType: string }> {
-  const apiKey = cleanApiKey(process.env.OPENROUTER_API_KEY);
+  // รุ่นสำหรับคนจ่ายเงินใช้อีกคีย์ จะได้ไม่แย่งโควตากับคนใช้ฟรี
+  const paid = params.openrouterModelId.startsWith(PAID_PREFIX);
+  if (paid) params = { ...params, openrouterModelId: params.openrouterModelId.slice(PAID_PREFIX.length) };
+  const keyName = paid ? 'OPENROUTER_API_KEY_PAID' : 'OPENROUTER_API_KEY';
+  const apiKey = cleanApiKey(process.env[keyName]);
   if (!apiKey) {
-    throw new Error('ยังไม่ได้ตั้งค่า OPENROUTER_API_KEY ใน Secrets ของระบบ');
+    throw new NonRetryableError(`ยังไม่ได้ตั้งค่า ${keyName} ใน Environment Variables ของเว็บ`);
   }
   if (!apiKey.startsWith('sk-or-')) {
     // OpenRouter จะตอบแค่ "Missing Authentication header" ซึ่งเดายาก จึงบอกตรงๆ ตรงนี้
     throw new NonRetryableError(
-      `ค่า OPENROUTER_API_KEY ที่ตั้งไว้ไม่ใช่คีย์ของ OpenRouter (ต้องขึ้นต้นด้วย sk-or-v1- แต่ค่าที่ตั้งขึ้นต้นด้วย "${apiKey.slice(0, 4)}…" ยาว ${apiKey.length} ตัวอักษร) ` +
+      `ค่า ${keyName} ที่ตั้งไว้ไม่ใช่คีย์ของ OpenRouter (ต้องขึ้นต้นด้วย sk-or-v1- แต่ค่าที่ตั้งขึ้นต้นด้วย "${apiKey.slice(0, 4)}…" ยาว ${apiKey.length} ตัวอักษร) ` +
         'ให้แก้ค่าใน Environment Variables / Secrets แล้ว deploy ใหม่'
     );
   }
@@ -190,6 +194,17 @@ async function firestoreRestGetDoc(collectionPath: string, docId: string, idToke
   return res.json();
 }
 
+const userHits = new Map<string, { doc: unknown; at: number }>();
+/** ข้อมูลผู้ใช้ (ปิดบัญชี โทเค็น) จำไว้ 60 วินาที คนที่กดสร้างติดๆ กันจะได้ไม่อ่านซ้ำทุกครั้ง */
+async function cachedUser(uid: string, idToken: string): Promise<unknown> {
+  const hit = userHits.get(uid);
+  if (hit && Date.now() - hit.at < 60_000) return hit.doc;
+  const docJson = await firestoreRestGetDoc('users', uid, idToken);
+  if (userHits.size > 5000) userHits.clear();
+  if (docJson) userHits.set(uid, { doc: docJson, at: Date.now() });
+  return docJson;
+}
+
 /** ตรวจ API Key ถ้าใช้ไม่ได้จะตอบ error ให้เลยแล้วคืน null */
 async function apiKeyUid(keyHash: string, res: express.Response): Promise<string | null> {
   const check = await checkApiKey(keyHash, FIRESTORE_DOCS);
@@ -238,7 +253,16 @@ function parseFirestoreDoc(docJson: { fields?: Record<string, Record<string, unk
   return out;
 }
 
+let modelsHit: { docs: VersionDoc[]; at: number } | null = null;
+/** รุ่นที่เปิดใช้ (ทุกคนเห็นเหมือนกัน จำไว้ 60 วินาที) */
 async function fetchEnabledModelDocs(idToken: string): Promise<VersionDoc[]> {
+  if (modelsHit && Date.now() - modelsHit.at < 60_000) return modelsHit.docs;
+  const docs = await readEnabledModelDocs(idToken);
+  if (docs.length) modelsHit = { docs, at: Date.now() };
+  return docs;
+}
+
+async function readEnabledModelDocs(idToken: string): Promise<VersionDoc[]> {
   try {
     const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
     const r = await fetch(
@@ -278,6 +302,7 @@ export function createApiApp() {
     res.json({
       ok: true,
       hasOpenRouterKey: Boolean(cleanApiKey(process.env.OPENROUTER_API_KEY)),
+      hasPaidKey: Boolean(cleanApiKey(process.env.OPENROUTER_API_KEY_PAID)),
     });
   });
 
@@ -288,9 +313,10 @@ export function createApiApp() {
       res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบเท่านั้น' });
       return;
     }
-    const key = cleanApiKey(process.env.OPENROUTER_API_KEY);
+    const keyName = req.query.slot === 'paid' ? 'OPENROUTER_API_KEY_PAID' : 'OPENROUTER_API_KEY';
+    const key = cleanApiKey(process.env[keyName]);
     if (!key) {
-      res.json({ hasKey: false, valid: false, message: 'ยังไม่ได้ตั้งค่า OPENROUTER_API_KEY ใน Secrets' });
+      res.json({ hasKey: false, valid: false, message: `ยังไม่ได้ตั้งค่า ${keyName} ใน Environment Variables` });
       return;
     }
     const looksRight = key.startsWith('sk-or-');
@@ -593,9 +619,9 @@ export function createApiApp() {
     }
     const [docs, userDocJson] = await Promise.all([
       idToken ? fetchEnabledModelDocs(idToken) : fetchPublicVersions(),
-      idToken ? firestoreRestGetDoc('users', uid, idToken) : null,
+      idToken ? cachedUser(uid, idToken) : null,
     ]);
-    const userDoc = parseFirestoreDoc(userDocJson);
+    const userDoc = parseFirestoreDoc(userDocJson as Parameters<typeof parseFirestoreDoc>[0]);
     if (userDoc?.disabled === true) {
       res.status(403).json({ error: 'บัญชีของคุณถูกระงับการใช้งานชั่วคราว' });
       return;

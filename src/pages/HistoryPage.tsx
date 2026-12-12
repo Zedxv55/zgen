@@ -76,7 +76,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onReuse }) => {
   const remove = async (g: GenerationRecord) => {
     if (!window.confirm('ลบรายการนี้ถาวร?')) return;
     try {
-      await deleteGenerationRecord(g.id);
+      await deleteGenerationRecord(g.id, user.uid);
       await deleteClip(g.id).catch(() => {});
       setItems((prev) => prev.filter((x) => x.id !== g.id));
       setClips((prev) => prev.filter((x) => x.id !== g.id));

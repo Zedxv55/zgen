@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, limit, orderBy, query, startAfter, Timestamp } from 'firebase/firestore';
+import { collection, doc, documentId, getDoc, getDocs, limit, orderBy, query, Timestamp, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import type { GenerationRecord } from '../types/studio';
 import { addRecord, addUse, type Usage } from '../utils/usageMath';
@@ -11,30 +11,35 @@ export * from '../utils/usageMath';
  * อ่านทั้งหมดครั้งเดียวแล้วจำผลไว้ในเครื่อง ครั้งต่อไปอ่านเฉพาะรายการใหม่
  * จึงไม่เปลืองโควตา Firestore แม้มีประวัติหลายแสนรายการ
  */
-const KEY = 'usage-v3';
+const KEY = 'usage-v4';
 const PAGE = 1000;
 
 const empty = (): Usage => ({ people: {}, errors: {}, recentErrors: [], cursor: null, apiCursor: null, at: 0 });
 
+/**
+ * อ่านต่อจากเอกสารล่าสุดด้วยรหัสเอกสาร (gen_ ตามด้วยเวลา จึงเรียงตามเวลาเอง)
+ * ฐานข้อมูลอ่านเฉพาะเอกสารใหม่ ไม่ต้องกวาดทั้งชุดเหมือนการเรียงด้วย createdAt
+ */
 async function readNew(
   name: string,
-  from: Usage['cursor'],
-  each: (data: Record<string, unknown>, when: Date, at: NonNullable<Usage['cursor']>) => void,
+  from: string | null,
+  each: (data: Record<string, unknown>, when: Date, id: string) => void,
   onPage?: (size: number) => void
 ): Promise<void> {
-  let cursor = from;
+  let last = from;
   for (;;) {
-    const base = query(collection(db, name), orderBy('createdAt', 'asc'), limit(PAGE));
-    const snap = await getDocs(cursor ? query(base, startAfter(new Timestamp(cursor.s, cursor.n))) : base);
+    const range = last ? [where(documentId(), '>', last), where(documentId(), '<', 'gen_\uf8ff')] : [];
+    const snap = await getDocs(query(collection(db, name), ...range, orderBy(documentId()), limit(PAGE)));
     for (const d of snap.docs) {
       const data = d.data();
+      if (d.id.startsWith('gen_')) last = d.id;
       const t = data.createdAt as Timestamp | null;
-      if (!t?.toDate) continue;
-      cursor = { s: t.seconds, n: t.nanoseconds };
-      each(data, t.toDate(), cursor);
+      if (t?.toDate) each(data, t.toDate(), d.id);
     }
     onPage?.(snap.size);
     if (snap.size < PAGE) break;
+    // หน้าแรก (ไม่มีจุดเริ่ม) อ่านต่อจากเอกสารสุดท้ายของหน้า
+    if (!last) last = snap.docs[snap.docs.length - 1].id;
   }
 }
 
@@ -45,17 +50,17 @@ export async function loadUsage(onProgress?: (read: number) => void, force = fal
   let read = 0;
   await readNew(
     'generations',
-    u.cursor,
-    (g, when, at) => {
+    u.lastId ?? null,
+    (g, when, id) => {
       addRecord(u, g as unknown as GenerationRecord, when);
-      u.cursor = at;
+      u.lastId = id;
     },
     (n) => onProgress?.((read += n))
   );
   try {
-    await readNew('apiUsage', u.apiCursor, (g, when, at) => {
+    await readNew('apiUsage', u.apiLastId ?? null, (g, when, id) => {
       addUse(u, String(g.uid), Number(g.chars) || 0, when);
-      u.apiCursor = at;
+      u.apiLastId = id;
     });
     u.apiBlocked = false;
   } catch {

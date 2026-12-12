@@ -1465,12 +1465,14 @@ async function freeVoicePreview(voiceId) {
 // server/versions.ts
 import crypto2 from "crypto";
 var ENGINE_FREE = "free-tts";
+var PAID_PREFIX = "paid:";
 var DEFAULT_ENGINES = {
   "zgen-v1": "fish-audio/s3-pro:free",
   "zgen-free": ENGINE_FREE
 };
 function isValidEngine(engine) {
-  return engine === ENGINE_FREE || engine.length <= 90 && /^[a-z0-9~][\w.-]*\/[\w.-]+(:[\w.-]+)?$/i.test(engine);
+  const model = engine.startsWith(PAID_PREFIX) ? engine.slice(PAID_PREFIX.length) : engine;
+  return engine === ENGINE_FREE || model.length <= 90 && /^[a-z0-9~][\w.-]*\/[\w.-]+(:[\w.-]+)?$/i.test(model);
 }
 function sealKey(secret) {
   return crypto2.createHash("sha256").update(`zgen-model-seal:${secret}`).digest();
@@ -1525,13 +1527,16 @@ var BusyError = class extends NonRetryableError {
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var pcmOnlyModels = /* @__PURE__ */ new Set();
 async function callOpenRouterTTS(params) {
-  const apiKey = cleanApiKey(process.env.OPENROUTER_API_KEY);
+  const paid = params.openrouterModelId.startsWith(PAID_PREFIX);
+  if (paid) params = { ...params, openrouterModelId: params.openrouterModelId.slice(PAID_PREFIX.length) };
+  const keyName = paid ? "OPENROUTER_API_KEY_PAID" : "OPENROUTER_API_KEY";
+  const apiKey = cleanApiKey(process.env[keyName]);
   if (!apiKey) {
-    throw new Error("\u0E22\u0E31\u0E07\u0E44\u0E21\u0E48\u0E44\u0E14\u0E49\u0E15\u0E31\u0E49\u0E07\u0E04\u0E48\u0E32 OPENROUTER_API_KEY \u0E43\u0E19 Secrets \u0E02\u0E2D\u0E07\u0E23\u0E30\u0E1A\u0E1A");
+    throw new NonRetryableError(`\u0E22\u0E31\u0E07\u0E44\u0E21\u0E48\u0E44\u0E14\u0E49\u0E15\u0E31\u0E49\u0E07\u0E04\u0E48\u0E32 ${keyName} \u0E43\u0E19 Environment Variables \u0E02\u0E2D\u0E07\u0E40\u0E27\u0E47\u0E1A`);
   }
   if (!apiKey.startsWith("sk-or-")) {
     throw new NonRetryableError(
-      `\u0E04\u0E48\u0E32 OPENROUTER_API_KEY \u0E17\u0E35\u0E48\u0E15\u0E31\u0E49\u0E07\u0E44\u0E27\u0E49\u0E44\u0E21\u0E48\u0E43\u0E0A\u0E48\u0E04\u0E35\u0E22\u0E4C\u0E02\u0E2D\u0E07 OpenRouter (\u0E15\u0E49\u0E2D\u0E07\u0E02\u0E36\u0E49\u0E19\u0E15\u0E49\u0E19\u0E14\u0E49\u0E27\u0E22 sk-or-v1- \u0E41\u0E15\u0E48\u0E04\u0E48\u0E32\u0E17\u0E35\u0E48\u0E15\u0E31\u0E49\u0E07\u0E02\u0E36\u0E49\u0E19\u0E15\u0E49\u0E19\u0E14\u0E49\u0E27\u0E22 "${apiKey.slice(0, 4)}\u2026" \u0E22\u0E32\u0E27 ${apiKey.length} \u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23) \u0E43\u0E2B\u0E49\u0E41\u0E01\u0E49\u0E04\u0E48\u0E32\u0E43\u0E19 Environment Variables / Secrets \u0E41\u0E25\u0E49\u0E27 deploy \u0E43\u0E2B\u0E21\u0E48`
+      `\u0E04\u0E48\u0E32 ${keyName} \u0E17\u0E35\u0E48\u0E15\u0E31\u0E49\u0E07\u0E44\u0E27\u0E49\u0E44\u0E21\u0E48\u0E43\u0E0A\u0E48\u0E04\u0E35\u0E22\u0E4C\u0E02\u0E2D\u0E07 OpenRouter (\u0E15\u0E49\u0E2D\u0E07\u0E02\u0E36\u0E49\u0E19\u0E15\u0E49\u0E19\u0E14\u0E49\u0E27\u0E22 sk-or-v1- \u0E41\u0E15\u0E48\u0E04\u0E48\u0E32\u0E17\u0E35\u0E48\u0E15\u0E31\u0E49\u0E07\u0E02\u0E36\u0E49\u0E19\u0E15\u0E49\u0E19\u0E14\u0E49\u0E27\u0E22 "${apiKey.slice(0, 4)}\u2026" \u0E22\u0E32\u0E27 ${apiKey.length} \u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23) \u0E43\u0E2B\u0E49\u0E41\u0E01\u0E49\u0E04\u0E48\u0E32\u0E43\u0E19 Environment Variables / Secrets \u0E41\u0E25\u0E49\u0E27 deploy \u0E43\u0E2B\u0E21\u0E48`
     );
   }
   let responseFormat = pcmOnlyModels.has(params.openrouterModelId) ? "pcm" : "mp3";
@@ -1625,6 +1630,15 @@ async function firestoreRestGetDoc(collectionPath, docId, idToken) {
   if (!res.ok) return null;
   return res.json();
 }
+var userHits = /* @__PURE__ */ new Map();
+async function cachedUser(uid, idToken) {
+  const hit2 = userHits.get(uid);
+  if (hit2 && Date.now() - hit2.at < 6e4) return hit2.doc;
+  const docJson = await firestoreRestGetDoc("users", uid, idToken);
+  if (userHits.size > 5e3) userHits.clear();
+  if (docJson) userHits.set(uid, { doc: docJson, at: Date.now() });
+  return docJson;
+}
 async function apiKeyUid(keyHash, res) {
   const check = await checkApiKey(keyHash, FIRESTORE_DOCS);
   if (check.ok === true) return check.uid;
@@ -1667,7 +1681,14 @@ function parseFirestoreDoc(docJson) {
   }
   return out;
 }
+var modelsHit = null;
 async function fetchEnabledModelDocs(idToken) {
+  if (modelsHit && Date.now() - modelsHit.at < 6e4) return modelsHit.docs;
+  const docs = await readEnabledModelDocs(idToken);
+  if (docs.length) modelsHit = { docs, at: Date.now() };
+  return docs;
+}
+async function readEnabledModelDocs(idToken) {
   try {
     const databaseId = firebaseConfig.firestoreDatabaseId || "(default)";
     const r = await fetch(
@@ -1696,7 +1717,8 @@ function createApiApp() {
   app.get("/api/health", (_req, res) => {
     res.json({
       ok: true,
-      hasOpenRouterKey: Boolean(cleanApiKey(process.env.OPENROUTER_API_KEY))
+      hasOpenRouterKey: Boolean(cleanApiKey(process.env.OPENROUTER_API_KEY)),
+      hasPaidKey: Boolean(cleanApiKey(process.env.OPENROUTER_API_KEY_PAID))
     });
   });
   app.get("/api/admin/key-status", async (req, res) => {
@@ -1705,9 +1727,10 @@ function createApiApp() {
       res.status(403).json({ error: "\u0E40\u0E09\u0E1E\u0E32\u0E30\u0E1C\u0E39\u0E49\u0E14\u0E39\u0E41\u0E25\u0E23\u0E30\u0E1A\u0E1A\u0E40\u0E17\u0E48\u0E32\u0E19\u0E31\u0E49\u0E19" });
       return;
     }
-    const key = cleanApiKey(process.env.OPENROUTER_API_KEY);
+    const keyName = req.query.slot === "paid" ? "OPENROUTER_API_KEY_PAID" : "OPENROUTER_API_KEY";
+    const key = cleanApiKey(process.env[keyName]);
     if (!key) {
-      res.json({ hasKey: false, valid: false, message: "\u0E22\u0E31\u0E07\u0E44\u0E21\u0E48\u0E44\u0E14\u0E49\u0E15\u0E31\u0E49\u0E07\u0E04\u0E48\u0E32 OPENROUTER_API_KEY \u0E43\u0E19 Secrets" });
+      res.json({ hasKey: false, valid: false, message: `\u0E22\u0E31\u0E07\u0E44\u0E21\u0E48\u0E44\u0E14\u0E49\u0E15\u0E31\u0E49\u0E07\u0E04\u0E48\u0E32 ${keyName} \u0E43\u0E19 Environment Variables` });
       return;
     }
     const looksRight = key.startsWith("sk-or-");
@@ -1977,7 +2000,7 @@ function createApiApp() {
     }
     const [docs, userDocJson] = await Promise.all([
       idToken ? fetchEnabledModelDocs(idToken) : fetchPublicVersions(),
-      idToken ? firestoreRestGetDoc("users", uid, idToken) : null
+      idToken ? cachedUser(uid, idToken) : null
     ]);
     const userDoc = parseFirestoreDoc(userDocJson);
     if (userDoc?.disabled === true) {

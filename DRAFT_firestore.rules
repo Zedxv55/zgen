@@ -202,6 +202,21 @@ service cloud.firestore {
       );
 
       allow delete: if isValidId(uid) && isAdmin();
+
+      // ประวัติของคนนี้ (แยกไว้ใต้บัญชี อ่านแล้วไม่ต้องกวาดของคนอื่น)
+      match /gens/{genId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow delete: if isOwner(uid) || isAdmin();
+        allow create: if isOwner(uid) && isValidId(genId)
+          && incoming().keys().hasOnly(['id', 'text', 'voice', 'modelName', 'chars', 'createdAt'])
+          && incoming().id == genId
+          && incoming().text is string && incoming().text.size() <= 50000
+          && incoming().voice is string && incoming().voice.size() <= 120
+          && incoming().modelName is string && incoming().modelName.size() <= 120
+          && incoming().chars is int && incoming().chars >= 0
+          && incoming().createdAt is timestamp;
+        allow update: if false;
+      }
     }
 
     match /models/{modelId} {

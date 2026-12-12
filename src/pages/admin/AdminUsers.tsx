@@ -55,6 +55,14 @@ async function wipeUser(uid: string, account: boolean): Promise<number> {
       n += snap.size;
     }
   }
+  for (;;) {
+    const snap = await getDocs(query(collection(db, 'users', uid, 'gens'), limit(400))).catch(() => null);
+    if (!snap || snap.empty) break;
+    const b = writeBatch(db);
+    snap.docs.forEach((d) => b.delete(d.ref));
+    await b.commit();
+    n += snap.size;
+  }
   if (account) await deleteDoc(doc(db, 'users', uid));
   return n;
 }

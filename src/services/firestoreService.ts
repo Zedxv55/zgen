@@ -9,6 +9,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  Timestamp,
   setDoc,
   updateDoc,
   where,
@@ -258,33 +259,55 @@ export async function saveGenerationRecord(params: {
     handleFirestoreError(error, OperationType.CREATE, `generations/${params.id}`);
   }
 
+  if (params.status === 'success') await keepInHistory(params.uid, params).catch(() => {});
+
   return {
     ...(record as unknown as GenerationRecord),
     createdAt: new Date(),
   };
 }
 
+/**
+ * ประวัติของแต่ละคนอยู่ใต้บัญชีของคนนั้น (users/{uid}/gens) อ่านแล้วไม่ต้องกวาดประวัติของทุกคน
+ * ประวัติก่อนย้ายอ่านจาก generations ครั้งเดียว แล้วคัดลอกมาเก็บที่ใหม่
+ */
+const HISTORY = 30;
+const gens = (uid: string) => collection(db, 'users', uid, 'gens');
+const movedKey = (uid: string) => `zgen:histmoved:${uid}`;
+
+async function keepInHistory(uid: string, g: Pick<GenerationRecord, 'id' | 'text' | 'voice' | 'modelName' | 'chars'> & { createdAt?: unknown }) {
+  await setDoc(doc(db, 'users', uid, 'gens', g.id), {
+    id: g.id,
+    text: g.text.slice(0, 50000),
+    voice: (g.voice || '').slice(0, 120),
+    modelName: (g.modelName || '').slice(0, 120),
+    chars: Math.max(0, Math.round(Number(g.chars) || 0)),
+    createdAt: g.createdAt instanceof Timestamp ? g.createdAt : serverTimestamp(),
+  });
+}
+
 export async function fetchUserGenerations(uid: string): Promise<GenerationRecord[]> {
-  const path = 'generations';
   try {
-    const q = query(
-      collection(db, 'generations'),
-      where('uid', '==', uid),
-      orderBy('createdAt', 'desc'),
-      limit(50)
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as GenerationRecord);
+    const snap = await getDocs(query(gens(uid), orderBy('createdAt', 'desc'), limit(HISTORY)));
+    const mine = snap.docs.map((d) => ({ ...(d.data() as GenerationRecord), uid, status: 'success' as const }));
+    if (localStorage.getItem(movedKey(uid))) return mine;
+    // ครั้งแรก: ย้ายประวัติเก่ามา
+    const old = await getDocs(query(collection(db, 'generations'), where('uid', '==', uid), orderBy('createdAt', 'desc'), limit(HISTORY)));
+    const records = old.docs.map((d) => d.data() as GenerationRecord).filter((g) => g.status === 'success');
+    const missing = records.filter((g) => !mine.some((m) => m.id === g.id));
+    await Promise.all(missing.map((g) => keepInHistory(uid, g)));
+    localStorage.setItem(movedKey(uid), '1');
+    return [...mine, ...missing].sort((a, b) => ((b.createdAt as Timestamp)?.seconds || 0) - ((a.createdAt as Timestamp)?.seconds || 0)).slice(0, HISTORY);
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+    handleFirestoreError(error, OperationType.LIST, 'history');
   }
 }
 
-export async function deleteGenerationRecord(id: string): Promise<void> {
+export async function deleteGenerationRecord(id: string, uid: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'generations', id));
+    await Promise.all([deleteDoc(doc(db, 'users', uid, 'gens', id)), deleteDoc(doc(db, 'generations', id)).catch(() => {})]);
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `generations/${id}`);
+    handleFirestoreError(error, OperationType.DELETE, `history/${id}`);
   }
 }
 

@@ -31,3 +31,11 @@ test('zgen free: กันแทรก SSML และตัดแท็กอา
   assert.equal(isFreeVoice('constructor'), false);
   assert.equal(isFreeVoice('th-TH-NiwatNeural'), false);
 });
+
+test('รุ่นสำหรับสมาชิก: ชื่อโมเดลนำหน้าด้วย paid: ใช้ได้และเข้ารหัสได้', async () => {
+  const { isValidEngine, sealEngine, openEngine } = await import('./versions.js');
+  assert.equal(isValidEngine('paid:fish-audio/s3-pro'), true);
+  assert.equal(isValidEngine('paid:'), false);
+  assert.equal(isValidEngine('paid:paid:x/y'), false);
+  assert.equal(openEngine(sealEngine('paid:fish-audio/s3-pro', 'k'), 'k'), 'paid:fish-audio/s3-pro');
+});
