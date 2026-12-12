@@ -4,6 +4,11 @@
   "outputDirectory": "dist",
   "redirects": [
     {
+      "source": "/",
+      "destination": "https://zgen.zeetos.workers.dev/",
+      "statusCode": 308
+    },
+    {
       "source": "/:path*",
       "destination": "https://zgen.zeetos.workers.dev/:path*",
       "statusCode": 308
